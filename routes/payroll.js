@@ -172,13 +172,19 @@ function calculatePayroll(emp, attendance, rules, month) {
     ptDeduction = getPT(grossSalary, emp.gender, month, rules);
   }
 
-  // ESIC
+  // ESIC — Code on Social Security 2020
+  // Wage = Basic + DA + Retaining Allowance (DA/RA not tracked separately here, so wage = basic)
+  // 50% rule: if excluded allowances (HRA etc.) exceed 50% of gross remuneration,
+  //           the excess is added back to wages.
   let esicDeduction = 0;
   if (emp.esicApplicable && rules.esicApplicable === 'Yes') {
     const esicLimit = rules.esicSalaryLimit || 21000;
-    if (grossSalary <= esicLimit) {
+    const excludedAllowances = hra; // HRA is the excluded component in this system
+    const excess50 = Math.max(0, excludedAllowances - grossSalary * 0.5);
+    const esicWage = parseFloat((basic + excess50).toFixed(2));
+    if (esicWage <= esicLimit) {
       const esicRate = rules.esicEmployeeRate || 0.75;
-      esicDeduction = parseFloat((grossSalary * esicRate / 100).toFixed(2));
+      esicDeduction = parseFloat((esicWage * esicRate / 100).toFixed(2));
     }
   }
 
