@@ -725,7 +725,7 @@
       (emp.isActive && currentUser.role !== 'supervisor' ? '<button class="btn-secondary" style="white-space:nowrap;padding:4px 8px;font-size:12px;" onclick="goToOfferLetterPopup(\'' + emp._id + '\')">Offer Letter</button>' : '') +
       (!emp.isActive ? '<button class="btn-secondary" style="white-space:nowrap;padding:4px 8px;font-size:12px;" onclick="goToExperienceLetterPopup(\'' + emp._id + '\')">Exp. Letter</button>' : '') +
       (emp.isActive && (currentUser.role === 'admin' || currentUser.role === 'management') ? '<button class="btn-danger" style="white-space:nowrap;" onclick="goToExit()">Exit</button>' : '') +
-      (currentUser.role === 'admin' ? '<button class="btn-danger" style="white-space:nowrap;background:#7f1d1d;border-color:#7f1d1d;" onclick="deleteEmployee(\'' + emp._id + '\',\'' + emp.ein + '\',\'' + emp.employeeName.replace(/'/g,'\\'') + '\')">Delete</button>' : '') +
+      (currentUser.role === 'admin' ? '<button class="btn-danger" style="white-space:nowrap;background:#7f1d1d;border-color:#7f1d1d;" data-id="' + emp._id + '" data-ein="' + emp.ein + '" data-name="' + (emp.employeeName || '').replace(/"/g, '&quot;') + '" onclick="deleteEmployee(this)">Delete</button>' : '') +
       '</div></td>' +
       '</tr>'
     ).join('');
@@ -815,7 +815,10 @@
 
   function goToExit() { window.location.href = '/exits'; }
 
-  async function deleteEmployee(id, ein, name) {
+  async function deleteEmployee(btn) {
+    const id = btn.dataset.id;
+    const ein = btn.dataset.ein;
+    const name = btn.dataset.name;
     const confirmed = window.confirm(
       `Permanently delete ${ein} — ${name}?\n\nThis cannot be undone. The employee record will be gone forever.\n\nClick OK only if you are sure.`
     );
