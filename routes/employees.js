@@ -3,6 +3,13 @@ const router = express.Router();
 const { sanitizeRegex, mgtFilter, getMgtEins, supervisorOwns, safeError } = require('../middleware/security');
 const Employee    = require('../models/Employee');
 const ReservedEIN = require('../models/ReservedEIN');
+const Payroll     = require('../models/Payroll');
+const Loan        = require('../models/Loan');
+const Attendance  = require('../models/Attendance');
+const TDS         = require('../models/TDS');
+const Arrear      = require('../models/Arrear');
+const ExtraPay    = require('../models/ExtraPay');
+const OT          = require('../models/OT');
 const { isLoggedIn, isAdmin, isSystemAdmin, isAccountantOrAdmin } = require('../middleware/auth');
 const { logAudit } = require('./security');
 const multer = require('multer');
@@ -349,7 +356,7 @@ router.get('/:id', isLoggedIn, async (req, res) => {
   }
 });
 
-router.post('/', isLoggedIn, isAdmin, (req, res, next) => {
+router.post('/', isLoggedIn, isAccountantOrAdmin, (req, res, next) => {
   if (req.is('multipart/form-data')) return upload.single('photo')(req, res, next);
   next();
 }, async (req, res) => {
@@ -909,6 +916,55 @@ router.post('/upload-excel', isLoggedIn, isSystemAdmin, excelUpload.single('file
     if (tmpPath && fs.existsSync(tmpPath)) {
       try { fs.unlinkSync(tmpPath); } catch (_) {}
     }
+  }
+});
+
+// HARD DELETE — admin only, refused if any payroll history exists
+router.delete('/:id', isLoggedIn, isAdmin, async (req, res) => {
+  try {
+    const employee = await Employee.findById(req.params.id);
+    if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
+
+    const ein = employee.ein;
+
+    // Check all collections that hold per-employee records
+    const [payrollCount, loanCount, attendanceCount, tdsCount, arrearCount, extraPayCount, otCount] =
+      await Promise.all([
+        Payroll.countDocuments({ ein }),
+        Loan.countDocuments({ ein }),
+        Attendance.countDocuments({ ein }),
+        TDS.countDocuments({ ein }),
+        Arrear.countDocuments({ ein }),
+        ExtraPay.countDocuments({ ein }),
+        OT.countDocuments({ ein }),
+      ]);
+
+    const blockers = [];
+    if (payrollCount)   blockers.push(`${payrollCount} payroll record(s)`);
+    if (loanCount)      blockers.push(`${loanCount} loan record(s)`);
+    if (attendanceCount) blockers.push(`${attendanceCount} attendance record(s)`);
+    if (tdsCount)       blockers.push(`${tdsCount} TDS record(s)`);
+    if (arrearCount)    blockers.push(`${arrearCount} arrear record(s)`);
+    if (extraPayCount)  blockers.push(`${extraPayCount} extra-pay record(s)`);
+    if (otCount)        blockers.push(`${otCount} OT record(s)`);
+
+    if (blockers.length) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot delete ${ein} — linked data exists: ${blockers.join(', ')}. Exit the employee instead.`,
+      });
+    }
+
+    await Employee.findByIdAndDelete(req.params.id);
+
+    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    await logAudit(req.session.user.id, req.session.user.username, req.session.user.fullName,
+      req.session.user.role, 'EMPLOYEE_DELETED',
+      `Hard-deleted employee ${ein} (${employee.employeeName})`, ip);
+
+    return res.json({ success: true, message: `Employee ${ein} deleted permanently` });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: safeError(err, 'employees delete') });
   }
 });
 

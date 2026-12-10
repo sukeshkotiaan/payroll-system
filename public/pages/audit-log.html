@@ -15,6 +15,23 @@
   .log-action.LOGIN_OTP_REQUESTED { background: var(--color-warning-bg); color: var(--color-warning); }
   .ts { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .pagination { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 0 4px; }
+
+  /* Empty state */
+  .empty-state { padding: 48px 24px; text-align: center; color: var(--text-muted); }
+  .empty-state .empty-icon { font-size: 36px; margin-bottom: 12px; line-height: 1; }
+  .empty-state h3 { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin: 0 0 6px; }
+  .empty-state p { font-size: 13px; margin: 0 0 16px; }
+  .empty-state .suggestions { display: inline-flex; flex-direction: column; gap: 4px; text-align: left; font-size: 12px; background: var(--bg-secondary, #f8f8f8); border-radius: 8px; padding: 10px 14px; }
+  .empty-state .suggestions li { list-style: disc; margin-left: 14px; }
+
+  /* Export button */
+  .btn-export { display: inline-flex; align-items: center; gap: 6px; }
+  .btn-export svg { width: 14px; height: 14px; }
+
+  /* Top-bar layout */
+  .top-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .top-bar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .top-bar-right { display: flex; align-items: center; gap: 8px; }
 </style>
 </head>
 <body>
@@ -22,33 +39,52 @@
 
 <div class="container">
   <div class="top-bar">
-    <div class="filters">
-      <input type="text" id="filterUser" placeholder="Filter by username" onkeyup="debounceLoad()">
-      <select id="filterRole" onchange="loadLogs()">
+    <div class="top-bar-left" role="search" aria-label="Filter audit log">
+      <label for="filterUser" class="sr-only">Filter by username</label>
+      <input type="text" id="filterUser" placeholder="Filter by username"
+             aria-label="Filter by username"
+             onkeyup="debounceLoad()"
+             onkeydown="handleFilterKey(event)">
+
+      <label for="filterRole" class="sr-only">Filter by role</label>
+      <select id="filterRole" aria-label="Filter by role" onchange="onFilterChange()">
         <option value="">All roles</option>
         <option value="admin">Admin</option>
         <option value="management">Management</option>
         <option value="accountant">Accountant</option>
         <option value="supervisor">Supervisor</option>
       </select>
-      <input type="date" id="filterFrom" onchange="loadLogs()">
-      <input type="date" id="filterTo" onchange="loadLogs()">
-      <button class="btn-secondary btn-sm" onclick="clearFilters()">Clear</button>
+
+      <label for="filterFrom" class="sr-only">From date</label>
+      <input type="date" id="filterFrom" aria-label="From date" onchange="onFilterChange()">
+
+      <label for="filterTo" class="sr-only">To date</label>
+      <input type="date" id="filterTo" aria-label="To date" onchange="onFilterChange()">
+
+      <button class="btn-secondary btn-sm" onclick="clearFilters()" aria-label="Clear all filters">Clear</button>
     </div>
-    <div id="totalCount" style="font-size:12px;color:var(--text-muted);"></div>
+    <div class="top-bar-right">
+      <span id="totalCount" style="font-size:12px;color:var(--text-muted);" aria-live="polite" aria-atomic="true"></span>
+      <button class="btn-secondary btn-sm btn-export" id="exportBtn" onclick="exportCSV()" aria-label="Export filtered results to CSV">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M8 1v9M5 7l3 3 3-3M2 12v1a1 1 0 001 1h10a1 1 0 001-1v-1"/>
+        </svg>
+        Export CSV
+      </button>
+    </div>
   </div>
 
   <div class="table-card">
     <div class="table-wrap">
-      <table>
+      <table aria-label="Audit log entries" aria-live="polite">
         <thead>
           <tr>
-            <th>Timestamp</th>
-            <th>User</th>
-            <th>Role</th>
-            <th>Action</th>
-            <th>Details</th>
-            <th>IP</th>
+            <th scope="col">Timestamp</th>
+            <th scope="col">User</th>
+            <th scope="col">Role</th>
+            <th scope="col">Action</th>
+            <th scope="col">Details</th>
+            <th scope="col">IP</th>
           </tr>
         </thead>
         <tbody id="logBody">
@@ -58,7 +94,7 @@
     </div>
   </div>
 
-  <div class="pagination" id="paginationBar"></div>
+  <div class="pagination" id="paginationBar" role="navigation" aria-label="Pagination"></div>
 </div>
 
 <script>
@@ -66,9 +102,55 @@
   const limit = 100;
   let debounceTimer = null;
 
+  // ── URL state helpers ─────────────────────────────────────────────────────
+
+  function readFiltersFromURL() {
+    const p = new URLSearchParams(location.search);
+    if (p.has('username')) document.getElementById('filterUser').value = p.get('username');
+    if (p.has('role'))     document.getElementById('filterRole').value = p.get('role');
+    if (p.has('from'))     document.getElementById('filterFrom').value = p.get('from');
+    if (p.has('to'))       document.getElementById('filterTo').value   = p.get('to');
+    if (p.has('page'))     skip = Math.max(0, (parseInt(p.get('page'), 10) - 1)) * limit;
+  }
+
+  function pushFilterState() {
+    const user = document.getElementById('filterUser').value.trim();
+    const role = document.getElementById('filterRole').value;
+    const from = document.getElementById('filterFrom').value;
+    const to   = document.getElementById('filterTo').value;
+    const page = Math.floor(skip / limit) + 1;
+
+    const p = new URLSearchParams();
+    if (user) p.set('username', user);
+    if (role) p.set('role', role);
+    if (from) p.set('from', from);
+    if (to)   p.set('to', to);
+    if (page > 1) p.set('page', page);
+
+    const query = p.toString();
+    const newURL = location.pathname + (query ? '?' + query : '');
+    history.replaceState(null, '', newURL);
+  }
+
+  // ── Filter event handlers ─────────────────────────────────────────────────
+
+  function handleFilterKey(e) {
+    // Enter immediately loads; any other key debounces
+    if (e.key === 'Enter') {
+      clearTimeout(debounceTimer);
+      skip = 0;
+      loadLogs();
+    }
+  }
+
   function debounceLoad() {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => { skip = 0; loadLogs(); }, 400);
+  }
+
+  function onFilterChange() {
+    skip = 0;
+    loadLogs();
   }
 
   function clearFilters() {
@@ -78,26 +160,74 @@
     document.getElementById('filterTo').value = '';
     skip = 0;
     loadLogs();
+    document.getElementById('filterUser').focus();
   }
 
-  async function loadLogs() {
-    const params = new URLSearchParams({ skip, limit });
+  // ── Build API params from current filter UI ───────────────────────────────
+
+  function buildParams(overrides = {}) {
     const user = document.getElementById('filterUser').value.trim();
     const role = document.getElementById('filterRole').value;
     const from = document.getElementById('filterFrom').value;
     const to   = document.getElementById('filterTo').value;
-    if (user) params.set('username', user);
-    if (role) params.set('role', role);
-    if (from) params.set('from', from);
-    if (to)   params.set('to', to + 'T23:59:59');
 
+    const p = new URLSearchParams({ skip, limit, ...overrides });
+    if (user) p.set('username', user);
+    if (role) p.set('role', role);
+    if (from) p.set('from', from);
+    if (to)   p.set('to', to + 'T23:59:59');
+    return p;
+  }
+
+  function hasActiveFilters() {
+    return document.getElementById('filterUser').value.trim() ||
+           document.getElementById('filterRole').value ||
+           document.getElementById('filterFrom').value ||
+           document.getElementById('filterTo').value;
+  }
+
+  // ── Empty state ───────────────────────────────────────────────────────────
+
+  function emptyStateHTML() {
+    if (hasActiveFilters()) {
+      return `<tr><td colspan="6">
+        <div class="empty-state">
+          <div class="empty-icon">🔍</div>
+          <h3>No records match your filters</h3>
+          <p>Try adjusting your search criteria.</p>
+          <ul class="suggestions">
+            <li>Check for typos in the username field</li>
+            <li>Widen the date range, or remove it entirely</li>
+            <li>Try "All roles" instead of a specific role</li>
+          </ul>
+          <div style="margin-top:14px;">
+            <button class="btn-secondary btn-sm" onclick="clearFilters()">Clear filters</button>
+          </div>
+        </div>
+      </td></tr>`;
+    }
+    return `<tr><td colspan="6">
+      <div class="empty-state">
+        <div class="empty-icon">📋</div>
+        <h3>No audit records yet</h3>
+        <p>Activity will appear here once users log in and perform actions.</p>
+      </div>
+    </td></tr>`;
+  }
+
+  // ── Main load ─────────────────────────────────────────────────────────────
+
+  async function loadLogs() {
+    pushFilterState();
+    const params = buildParams();
     const tbody = document.getElementById('logBody');
     tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Loading…</td></tr>';
+    document.getElementById('exportBtn').disabled = true;
 
     try {
       const r = await fetch('/api/security/audit-log?' + params);
       if (r.status === 403) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Access denied.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">Access denied. Only admins and management can view the audit log.</td></tr>';
         return;
       }
       const d = await r.json();
@@ -105,10 +235,13 @@
 
       const logs = d.logs || [];
       const total = d.pagination ? d.pagination.total : logs.length;
-      document.getElementById('totalCount').textContent = total + ' record' + (total === 1 ? '' : 's');
+      const countEl = document.getElementById('totalCount');
+      countEl.textContent = total + ' record' + (total === 1 ? '' : 's');
+
+      document.getElementById('exportBtn').disabled = (total === 0);
 
       if (!logs.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted" style="padding:32px;">No records found.</td></tr>';
+        tbody.innerHTML = emptyStateHTML();
         renderPagination(total);
         return;
       }
@@ -118,19 +251,29 @@
         const tsStr = ts.toLocaleDateString('en-IN') + ' ' + ts.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         return `<tr>
           <td class="ts">${tsStr}</td>
-          <td><strong>${l.username || '—'}</strong><br><span style="font-size:11px;color:var(--text-muted);">${l.fullName || ''}</span></td>
-          <td>${l.role || '—'}</td>
-          <td><span class="log-action ${l.action || ''}">${(l.action || '—').replace(/_/g, ' ')}</span></td>
-          <td style="font-size:12px;color:var(--text-secondary);max-width:280px;">${l.details || '—'}</td>
-          <td class="ts">${l.ip || '—'}</td>
+          <td><strong>${escapeHtml(l.username || '—')}</strong><br><span style="font-size:11px;color:var(--text-muted);">${escapeHtml(l.fullName || '')}</span></td>
+          <td>${escapeHtml(l.role || '—')}</td>
+          <td><span class="log-action ${escapeHtml(l.action || '')}">${escapeHtml((l.action || '—').replace(/_/g, ' '))}</span></td>
+          <td style="font-size:12px;color:var(--text-secondary);max-width:280px;">${escapeHtml(l.details || '—')}</td>
+          <td class="ts">${escapeHtml(l.ip || '—')}</td>
         </tr>`;
       }).join('');
 
       renderPagination(total);
     } catch (e) {
-      tbody.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:24px;color:var(--color-danger);">Error: ${e.message}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:24px;color:var(--color-danger);">Error loading audit log: ${escapeHtml(e.message)}</td></tr>`;
     }
   }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ── Pagination ────────────────────────────────────────────────────────────
 
   function renderPagination(total) {
     const bar = document.getElementById('paginationBar');
@@ -138,7 +281,7 @@
     const pages = Math.ceil(total / limit);
     const current = Math.floor(skip / limit);
     let html = `<span style="font-size:12px;color:var(--text-muted);">Page ${current + 1} / ${pages}</span>`;
-    if (current > 0) html += `<button class="btn-secondary btn-sm" onclick="gotoPage(${current - 1})">Previous</button>`;
+    if (current > 0)       html += `<button class="btn-secondary btn-sm" onclick="gotoPage(${current - 1})">Previous</button>`;
     if (current < pages - 1) html += `<button class="btn-secondary btn-sm" onclick="gotoPage(${current + 1})">Next</button>`;
     bar.innerHTML = html;
   }
@@ -146,8 +289,68 @@
   function gotoPage(p) {
     skip = p * limit;
     loadLogs();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // ── CSV Export ────────────────────────────────────────────────────────────
+
+  async function exportCSV() {
+    const btn = document.getElementById('exportBtn');
+    btn.disabled = true;
+    btn.textContent = 'Exporting…';
+
+    try {
+      // Fetch all matching records (no pagination limit)
+      const params = buildParams({ skip: 0, limit: 100000 });
+      const r = await fetch('/api/security/audit-log?' + params);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (!d.success) throw new Error(d.message);
+
+      const logs = d.logs || [];
+      if (!logs.length) { btn.disabled = false; btn.innerHTML = exportBtnInner(); return; }
+
+      const cols = ['Timestamp', 'Username', 'Full Name', 'Role', 'Action', 'Details', 'IP'];
+      const rows = logs.map(l => [
+        new Date(l.timestamp).toISOString(),
+        l.username || '',
+        l.fullName || '',
+        l.role || '',
+        l.action || '',
+        l.details || '',
+        l.ip || ''
+      ]);
+
+      const csv = [cols, ...rows]
+        .map(row => row.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','))
+        .join('\r\n');
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'audit-log-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert('Export failed: ' + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = exportBtnInner();
+    }
+  }
+
+  function exportBtnInner() {
+    return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="width:14px;height:14px">
+      <path d="M8 1v9M5 7l3 3 3-3M2 12v1a1 1 0 001 1h10a1 1 0 001-1v-1"/>
+    </svg> Export CSV`;
+  }
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+
+  readFiltersFromURL();
   loadLogs();
 </script>
 <script src="/toast.js"></script>

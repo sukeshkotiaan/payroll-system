@@ -176,7 +176,7 @@
       <div class="action-btns">
         <button class="btn-success" onclick="openImportModal()">📥 Import</button>
         <button id="exportBtn" class="btn-success" onclick="exportEmployees()" style="display:none;">📤 Export</button>
-        <button class="btn-primary" onclick="showAddForm()">+ Add Employee</button>
+        <button id="addEmpBtn" class="btn-primary" onclick="showAddForm()">+ Add Employee</button>
       </div>
     </div>
     <div class="table-card">
@@ -759,6 +759,7 @@
       (emp.isActive && currentUser.role !== 'supervisor' ? '<button class="btn-secondary" style="white-space:nowrap;padding:4px 8px;font-size:12px;" onclick="goToOfferLetterPopup(\'' + emp._id + '\')">Offer Letter</button>' : '') +
       (!emp.isActive ? '<button class="btn-secondary" style="white-space:nowrap;padding:4px 8px;font-size:12px;" onclick="goToExperienceLetterPopup(\'' + emp._id + '\')">Exp. Letter</button>' : '') +
       (emp.isActive && (currentUser.role === 'admin' || currentUser.role === 'management') ? '<button class="btn-danger" style="white-space:nowrap;" onclick="goToExit()">Exit</button>' : '') +
+      (currentUser.role === 'admin' ? '<button class="btn-danger" style="white-space:nowrap;background:#7f1d1d;border-color:#7f1d1d;" onclick="deleteEmployee(\'' + emp._id + '\',\'' + emp.ein + '\',\'' + emp.employeeName.replace(/'/g,'\\'') + '\')">Delete</button>' : '') +
       '</div></td>' +
       '</tr>'
     ).join('');
@@ -847,6 +848,29 @@
   }
 
   function goToExit() { window.location.href = '/exits'; }
+
+  async function deleteEmployee(id, ein, name) {
+    const confirmed = window.confirm(
+      `Permanently delete ${ein} — ${name}?\n\nThis cannot be undone. The employee record will be gone forever.\n\nClick OK only if you are sure.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch('/api/employees/' + id, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        if (window.showToast) showToast(data.message, 'success');
+        else alert(data.message);
+        await loadEmployees();
+      } else {
+        if (window.showToast) showToast(data.message, 'error');
+        else alert(data.message);
+      }
+    } catch (err) {
+      if (window.showToast) showToast('Delete failed: ' + err.message, 'error');
+      else alert('Delete failed: ' + err.message);
+    }
+  }
   function goToPayslip(ein) { window.location.href = '/payslip?ein=' + encodeURIComponent(ein); }
 
   function addQualification(qual) {
