@@ -430,11 +430,11 @@ router.put('/:id', isLoggedIn, isAccountantOrAdmin, (req, res, next) => {
     if (req.file) data.photo = '/uploads/' + req.file.filename;
     data.updatedAt = Date.now();
 
-    // Accountants may not change salary, PAN, Aadhaar or government IDs
+    // Accountants cannot change PAN/Aadhaar (not shown in their form — would blank them out)
+    // or the security-only isRestricted flag (hidden in UI — would always clear it).
+    // All other fields including salary and payroll flags are accountant's domain.
     if (role === 'accountant') {
-      const restricted = ['monthlySalary','ctcAnnual','ctcMonthly','basic','hraAllowance',
-                          'panNumber','aadhaarNumber','isRestricted'];
-      restricted.forEach(k => delete data[k]);
+      ['panNumber','aadhaarNumber','isRestricted'].forEach(k => delete data[k]);
     }
 
     // qualifications may be an array (JSON body) or a JSON string (FormData body)
