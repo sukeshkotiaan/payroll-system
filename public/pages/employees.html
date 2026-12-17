@@ -530,9 +530,7 @@
     if (!data.success) { window.location.href = '/'; return; }
     currentUser = data.user;
     document.getElementById('headerUser').textContent = data.user.fullName;
-    if (currentUser.role === 'accountant') {
-      document.getElementById('restrictedFlag').style.display = 'none';
-    }
+    // All fields open to accountants during setup phase
   }
 
   async function checkExportPermission() {
