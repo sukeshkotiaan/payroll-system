@@ -561,9 +561,7 @@
     if (!data.success) { window.location.href = '/'; return; }
     currentUser = data.user;
     document.getElementById('headerUser').textContent = data.user.fullName;
-    if (currentUser.role === 'accountant') {
-      document.getElementById('restrictedFlag').style.display = 'none';
-    }
+    // All fields open to accountants during setup phase
     if (currentUser.role === 'admin' || currentUser.role === 'management') {
       document.getElementById('managementFlag').style.display = 'flex';
     }

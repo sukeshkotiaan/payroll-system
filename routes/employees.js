@@ -58,8 +58,7 @@ const excelUpload = multer({
 function piiProjection(role) {
   if (role === 'admin' || role === 'management') return null; // unrestricted
   if (role === 'accountant') {
-    // Accountants handle payroll/bank — hide government IDs only
-    return '-panNumber -aadhaarNumber';
+    return null; // full access during setup phase
   }
   // supervisor / any other authenticated role: work fields only
   return '-panNumber -aadhaarNumber -bankName -accountNumber -ifscCode ' +
@@ -454,12 +453,7 @@ router.put('/:id', isLoggedIn, isAccountantOrAdmin, (req, res, next) => {
     if (req.file) data.photo = '/uploads/' + req.file.filename;
     data.updatedAt = Date.now();
 
-    // Accountants may not change salary, PAN, Aadhaar or government IDs
-    if (role === 'accountant') {
-      const restricted = ['monthlySalary','ctcAnnual','ctcMonthly','basic','hraAllowance',
-                          'panNumber','aadhaarNumber','isRestricted'];
-      restricted.forEach(k => delete data[k]);
-    }
+    // No field restrictions for accountants during setup phase.
 
     // qualifications may be an array (JSON body) or a JSON string (FormData body)
     if (typeof data.qualifications === 'string') {
