@@ -960,12 +960,9 @@
     const pfWageCeiling = Math.round(pfCap / (pfRate / 100));
     const pfChk = document.getElementById('pfApplicable');
     const pfHint = document.getElementById('pfCeilingHint');
-    if (basic <= pfWageCeiling) {
-      if (!pfChk.checked) { pfChk.checked = true; }
-      if (pfHint) pfHint.style.display = 'inline';
-    } else {
-      if (pfHint) pfHint.style.display = 'none';
-    }
+    // Show hint when basic is within mandatory PF ceiling — but never force-check;
+    // some employees (cash-paid, probation) are exempt by choice.
+    if (pfHint) pfHint.style.display = basic <= pfWageCeiling ? 'inline' : 'none';
     const pf = pfChk.checked ? Math.min(Math.round(basic * pfRate / 100), pfCap) : 0;
     const pt = document.getElementById('ptApplicable').checked ? getPT(monthly) : 0;
     document.getElementById('ctcMonthly').value = Math.round(monthly);
