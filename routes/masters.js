@@ -21,7 +21,7 @@ const ALL_MENUS = [
   { key: 'payroll-approval', label: '✅ Payroll Approval' },
   { key: 'payslip', label: '🧾 Payslip' },
   { key: 'id-cards', label: '🪪 ID Cards' },
-  { key: 'photo-task', label: '📸 Photo Collection' },
+  { key: 'photo-task', label: '📸 Photo Task' },
   { key: 'archive', label: '📁 Archive' },
   { key: 'reports', label: '📈 Reports' },
   { key: 'masters', label: '📋 Masters' },
