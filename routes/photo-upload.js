@@ -36,7 +36,7 @@ const upload = multer({
 // ── Auth helper: supervisor sees only their employees ──────────────────────────
 function isSupervisorOrAdmin(req) {
   const role = req.session && req.session.user && req.session.user.role;
-  return ['admin', 'management', 'supervisor'].includes(role);
+  return ['admin', 'management', 'supervisor', 'accountant'].includes(role);
 }
 
 // ── GET /api/photo-upload/status  (supervisor/admin) ──────────────────────────
@@ -47,6 +47,7 @@ router.get('/status', isLoggedIn, async (req, res) => {
     const user = req.session.user;
     const filter = { isActive: true };
     if (user.role === 'supervisor') filter.supervisorId = user.id;
+    if (user.role === 'accountant') filter.isManagement = { $ne: true };
 
     const employees = await Employee.find(filter)
       .select('ein employeeName designation department section location photo photoStatus photoRejectedNote photoLinkSentAt supervisorId supervisorName phoneNumber')
@@ -106,8 +107,9 @@ router.post('/generate-link', isLoggedIn, async (req, res) => {
     const { employeeId } = req.body;
     if (!employeeId) return res.status(400).json({ success: false, message: 'employeeId required' });
 
-    const emp = await Employee.findById(employeeId).select('ein employeeName supervisorId phoneNumber');
+    const emp = await Employee.findById(employeeId).select('ein employeeName supervisorId phoneNumber isManagement');
     if (!emp) return res.status(404).json({ success: false, message: 'Employee not found' });
+    if (user.role === 'accountant' && emp.isManagement) return res.status(403).json({ success: false, message: 'Access denied' });
 
     // Supervisors can only generate links for their own team
     if (user.role === 'supervisor' && (!emp.supervisorId || emp.supervisorId.toString() !== user.id.toString())) {
@@ -203,6 +205,7 @@ router.patch('/review/:employeeId', isLoggedIn, async (req, res) => {
 
     const emp = await Employee.findById(req.params.employeeId);
     if (!emp) return res.status(404).json({ success: false, message: 'Employee not found' });
+    if (user.role === 'accountant' && emp.isManagement) return res.status(403).json({ success: false, message: 'Access denied' });
 
     if (user.role === 'supervisor' && (!emp.supervisorId || emp.supervisorId.toString() !== user.id.toString())) {
       return res.status(403).json({ success: false, message: 'This employee is not in your team' });
