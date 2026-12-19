@@ -9,23 +9,14 @@ const Token    = require('../models/PhotoUploadToken');
 const SchoolInfo = require('../models/SchoolInfo');
 const { isLoggedIn } = require('../middleware/auth');
 const { safeError } = require('../middleware/security');
+const { savePhoto } = require('../middleware/photoStore');
 
 function hashToken(raw) {
   return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
-const uploadsDir = path.join(__dirname, '../public/uploads');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadsDir),
-  filename:    (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
-    cb(null, 'photo_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex') + ext);
-  }
-});
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
   fileFilter: (req, file, cb) => {
     if (/^image\/(jpeg|jpg|png|webp)$/.test(file.mimetype)) cb(null, true);
@@ -172,7 +163,7 @@ router.post('/submit/:token', upload.single('photo'), async (req, res) => {
 
     if (!req.file) return res.status(400).json({ success: false, message: 'No photo received.' });
 
-    const photoPath = '/uploads/' + req.file.filename;
+    const photoPath = await savePhoto(req.file);
 
     await Employee.findByIdAndUpdate(tok.employeeId, {
       $set: {
@@ -188,7 +179,6 @@ router.post('/submit/:token', upload.single('photo'), async (req, res) => {
 
     return res.json({ success: true, message: 'Photo uploaded successfully! Your supervisor will review it.' });
   } catch (err) {
-    if (req.file) fs.unlink(path.join(uploadsDir, req.file.filename), () => {});
     return res.status(500).json({ success: false, message: safeError(err, 'photo-upload submit') });
   }
 });

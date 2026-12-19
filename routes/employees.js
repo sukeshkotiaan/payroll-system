@@ -12,6 +12,7 @@ const ExtraPay    = require('../models/ExtraPay');
 const OT          = require('../models/OT');
 const { isLoggedIn, isAdmin, isSystemAdmin, isAccountantOrAdmin } = require('../middleware/auth');
 const { logAudit } = require('./security');
+const { savePhoto } = require('../middleware/photoStore');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -27,13 +28,8 @@ if (!fs.existsSync(uploadsTmpDir)) {
 }
 
 // Multer for employee photo uploads (jpg/png)
-const storage = multer.diskStorage({
-  destination: function(req, file, cb) { cb(null, uploadsDir); },
-  filename: function(req, file, cb) { cb(null, Date.now() + path.extname(file.originalname)); }
-});
-
 const upload = multer({
-  storage: storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: function(req, file, cb) {
     const allowed = /jpeg|jpg|png/;
@@ -414,7 +410,7 @@ router.post('/', isLoggedIn, isAccountantOrAdmin, (req, res, next) => {
       accountType: data.accountType || '',
       senderAccountNo: data.senderAccountNo || '',
       originatorName: data.originatorName || '',
-      photo: req.file ? '/uploads/' + req.file.filename : '',
+      photo: req.file ? await savePhoto(req.file) : '',
       createdBy: req.session.user.username
     });
     await newEmployee.save();
@@ -450,7 +446,7 @@ router.put('/:id', isLoggedIn, isAccountantOrAdmin, (req, res, next) => {
     }
 
     const data = { ...req.body };
-    if (req.file) data.photo = '/uploads/' + req.file.filename;
+    if (req.file) data.photo = await savePhoto(req.file);
     data.updatedAt = Date.now();
 
     // No field restrictions for accountants during setup phase.
