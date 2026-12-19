@@ -3,7 +3,7 @@ const router = express.Router();
 const Attendance = require('../models/Attendance');
 const Employee = require('../models/Employee');
 const { isLoggedIn, isAdmin, notSupervisor } = require('../middleware/auth');
-const { safeError } = require('../middleware/security');
+const { safeError, getMgtEins } = require('../middleware/security');
 const { logAudit } = require('./security');
 
 const MONTHS = ['January','February','March','April','May','June',
