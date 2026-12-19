@@ -79,17 +79,10 @@ app.use(securityHeaders);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
-// Block /uploads/* from the unauthenticated static middleware — must run before express.static
-// Employee photos are served through the authenticated route registered below after session init.
-app.use('/uploads', (req, res, next) => {
-  // Allow access only after session is verified (session middleware hasn't run yet here,
-  // so we redirect to the authenticated /api/uploads/* handler instead of 403-ing directly).
-  // Returning 403 here effectively blocks all static serving of uploads.
-  return res.status(403).json({ success: false, message: 'Direct access to uploads is not permitted' });
-});
-
-// Serve static public assets (CSS, JS, HTML pages) — uploads directory is blocked above
-app.use(express.static(path.join(__dirname, 'public')));
+// Static assets (CSS, JS, HTML pages). /uploads is skipped here so uploaded files are never
+// served anonymously — they are served only by the session-checked /uploads/*path route below.
+const publicStatic = express.static(path.join(__dirname, 'public'));
+app.use((req, res, next) => (req.path.startsWith('/uploads') ? next() : publicStatic(req, res, next)));
 
 // NoSQL injection prevention — sanitize req.query/body/params on every API call
 app.use('/api/', noSQLSanitizer);
@@ -131,7 +124,7 @@ app.use(session({
 }));
 
 // ── Authenticated file serving for employee photos ────────────────────────────
-// /uploads/* is blocked from anonymous access above; authenticated users get it here.
+// /uploads/* is skipped by the static middleware above; only authenticated users get files here.
 // Public photo-upload page (token-auth) is also allowed for upload submissions.
 app.get('/uploads/*path', (req, res, next) => {
   // Allow: authenticated session OR a valid upload-photo page session check is done
@@ -141,7 +134,7 @@ app.get('/uploads/*path', (req, res, next) => {
   // No session — deny
   return res.status(401).json({ success: false, message: 'Authentication required' });
 }, (req, res) => {
-  const requestedPath = req.params.path; // everything after /uploads/
+  const requestedPath = [].concat(req.params.path).join('/'); // everything after /uploads/ (Express 5 gives an array)
   // Prevent path traversal — reject any path with '..' segments
   if (requestedPath.includes('..') || requestedPath.includes('%2e') || requestedPath.includes('%2E')) {
     return res.status(400).json({ success: false, message: 'Invalid path' });
