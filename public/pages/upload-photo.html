@@ -256,6 +256,32 @@
     document.getElementById('btnSubmit').textContent = '✅  Upload Photo';
   }
 
+  // Downscale phone photos (several MB) to max 1000px JPEG; fall back to the original on any failure.
+  function shrinkImage(file) {
+    return new Promise(resolve => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          const max = 1000;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(blob => {
+            URL.revokeObjectURL(url);
+            if (!blob || blob.size >= file.size) return resolve(file);
+            blob.name = 'photo.jpg';
+            resolve(blob);
+          }, 'image/jpeg', 0.85);
+        } catch (e) { URL.revokeObjectURL(url); resolve(file); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+
   async function submitPhoto() {
     if (!selectedFile) return;
     const btn = document.getElementById('btnSubmit');
@@ -263,7 +289,8 @@
     btn.textContent = 'Uploading…';
 
     const formData = new FormData();
-    formData.append('photo', selectedFile);
+    const toSend = await shrinkImage(selectedFile);
+    formData.append('photo', toSend, toSend.name || 'photo.jpg');
 
     try {
       const res  = await fetch('/api/photo-upload/submit/' + token, { method: 'POST', body: formData });

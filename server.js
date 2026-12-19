@@ -24,7 +24,13 @@ app.set('trust proxy', 1);
 
 // Connect to MongoDB
 mongoose.connect(process.env.MONGODB_URI)
-  .then(() => console.log('✅ MongoDB Connected Successfully'))
+  .then(async () => {
+    console.log('✅ MongoDB Connected Successfully');
+    try {
+      const n = await require('./middleware/photoStore').resetMissingPhotos();
+      if (n) console.log('🖼️  Reset ' + n + ' employee photo record(s) whose file was lost; re-upload needed');
+    } catch (e) { console.log('Photo cleanup skipped:', e.message); }
+  })
   .catch(err => console.log('❌ MongoDB Connection Error:', err));
 
 // Rate limiting — login endpoint: max 10 attempts per IP per 15 minutes
@@ -133,17 +139,26 @@ app.get('/uploads/*path', (req, res, next) => {
   if (req.session && req.session.user) return next();
   // No session — deny
   return res.status(401).json({ success: false, message: 'Authentication required' });
-}, (req, res) => {
+}, async (req, res) => {
   const requestedPath = [].concat(req.params.path).join('/'); // everything after /uploads/ (Express 5 gives an array)
   // Prevent path traversal — reject any path with '..' segments
   if (requestedPath.includes('..') || requestedPath.includes('%2e') || requestedPath.includes('%2E')) {
     return res.status(400).json({ success: false, message: 'Invalid path' });
   }
+  // Photos live in MongoDB (Render's disk is wiped on restart); fall back to disk for legacy files.
+  try {
+    const photo = await require('./models/Photo').findOne({ filename: requestedPath }).lean();
+    if (photo) {
+      res.set('Content-Type', photo.contentType);
+      res.set('Cache-Control', 'private, max-age=3600');
+      return res.send(photo.data.buffer ? Buffer.from(photo.data.buffer) : photo.data);
+    }
+  } catch (e) {
+    return res.status(500).json({ success: false, message: 'Could not load file' });
+  }
   const filePath = path.join(__dirname, 'public', 'uploads', requestedPath);
-  // Ensure the resolved path stays inside the uploads directory
   const uploadsBase = path.resolve(path.join(__dirname, 'public', 'uploads'));
-  if (!path.resolve(filePath).startsWith(uploadsBase + path.sep) &&
-      path.resolve(filePath) !== uploadsBase) {
+  if (!path.resolve(filePath).startsWith(uploadsBase + path.sep)) {
     return res.status(400).json({ success: false, message: 'Invalid path' });
   }
   res.sendFile(filePath, err => {
