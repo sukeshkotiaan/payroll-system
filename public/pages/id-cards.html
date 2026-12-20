@@ -203,6 +203,20 @@
     }
     .footer-contact { font-size: 1.7mm; color: rgba(255,255,255,0.55); text-align: right; line-height: 1.4; }
 
+    /* ── Card back ── */
+    .back-body {
+      flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.2mm;
+      padding: 1.5mm 4mm; position: relative; z-index: 1; min-height: 0; text-align: center;
+    }
+    .back-title { font-size: 2.1mm; font-weight: 700; letter-spacing: 0.2mm; opacity: 0.8; text-transform: uppercase; }
+    .back-school { font-size: 2.6mm; font-weight: 700; }
+    .back-line { font-size: 2mm; line-height: 1.35; opacity: 0.85; }
+    .back-note { font-size: 1.7mm; line-height: 1.35; opacity: 0.6; margin-top: 0.5mm; }
+    .back-sign { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 4mm 1.5mm; position: relative; z-index: 1; flex-shrink: 0; }
+    .sign-box { width: 28mm; text-align: center; font-size: 1.7mm; opacity: 0.8; }
+    .sign-box .sign-line { border-top: 0.25mm solid rgba(255,255,255,0.6); margin-bottom: 0.6mm; }
+    .preview-side-label { font-size: 11px; font-weight: 600; color: #888; margin: 4px 0; text-align: center; }
+
     /* ── Batch print layout ── */
     @media print {
       body > *:not(#printArea) { display: none !important; }
@@ -217,6 +231,8 @@
         justify-content: center;
       }
       .print-card-wrap { page-break-inside: avoid; }
+      /* Force backgrounds/colours to print even when "Background graphics" is off */
+      .id-card, .id-card * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       .id-card {
         width: 85.6mm !important;
         height: 54mm !important;
@@ -249,6 +265,9 @@
 </div>
 
 <div class="filter-bar">
+  <input type="search" id="searchBox" placeholder="Search name or EIN…" aria-label="Search employee by name or EIN"
+    oninput="onSearch()" style="min-width:210px;">
+  <div class="sep"></div>
   <label>Section</label>
   <select id="selSection" onchange="loadEmployees()">
     <option value="">All Sections</option>
@@ -272,6 +291,13 @@
     <option value="">All employees</option>
     <option value="pending">Not printed this year</option>
     <option value="done">Already printed</option>
+  </select>
+  <div class="sep"></div>
+  <label>Print</label>
+  <select id="selSides" onchange="refreshPreview()">
+    <option value="both">Front + Back</option>
+    <option value="front">Front only</option>
+    <option value="back">Back only</option>
   </select>
   <div class="sep"></div>
   <button class="btn-primary" onclick="loadEmployees()">Refresh</button>
@@ -418,14 +444,35 @@
     }
   }
 
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  let searchTerm = '';
+  function onSearch() {
+    searchTerm = document.getElementById('searchBox').value.trim().toLowerCase();
+    renderEmpList();
+  }
+
+  function visibleEmps() {
+    if (!searchTerm) return employees;
+    return employees.filter(e =>
+      (e.employeeName || '').toLowerCase().includes(searchTerm) ||
+      (e.ein || '').toLowerCase().includes(searchTerm) ||
+      (e.designation || '').toLowerCase().includes(searchTerm));
+  }
+
   function renderEmpList() {
     const curYear = currentAcademicYear();
-    document.getElementById('empCount').textContent = `${employees.length} employee${employees.length !== 1 ? 's' : ''}`;
-    if (employees.length === 0) {
-      document.getElementById('empList').innerHTML = '<div class="loading-msg">No employees found</div>';
+    const list = visibleEmps();
+    document.getElementById('empCount').textContent = searchTerm
+      ? `${list.length} of ${employees.length} employees`
+      : `${employees.length} employee${employees.length !== 1 ? 's' : ''}`;
+    if (list.length === 0) {
+      document.getElementById('empList').innerHTML = `<div class="loading-msg">${searchTerm ? 'No employee matches your search' : 'No employees found'}</div>`;
       return;
     }
-    document.getElementById('empList').innerHTML = employees.map(e => {
+    document.getElementById('empList').innerHTML = list.map(e => {
       const printed = e.idCardPrintedYear === curYear;
       const thumb = e.photo
         ? `<img class="emp-thumb" src="${e.photo}" onerror="this.src=''" alt="">`
@@ -440,9 +487,9 @@
             ${selectedIds.has(e._id) ? 'checked' : ''}>
           ${thumb}
           <div class="emp-info">
-            <div class="emp-name">${e.employeeName}</div>
-            <div class="emp-desig">${e.designation}${e.department ? ' · ' + e.department : ''}</div>
-            <div class="emp-ein">${e.ein || '—'} &nbsp;${badge}</div>
+            <div class="emp-name">${esc(e.employeeName)}</div>
+            <div class="emp-desig">${esc(e.designation)}${e.department ? ' · ' + esc(e.department) : ''}</div>
+            <div class="emp-ein">${esc(e.ein) || '—'} &nbsp;${badge}</div>
           </div>
         </div>`;
     }).join('');
@@ -471,14 +518,10 @@
   }
 
   function selectAll() {
-    employees.forEach(e => selectedIds.add(e._id));
+    // Selects only the employees currently shown (respects the search box)
+    visibleEmps().forEach(e => selectedIds.add(e._id));
     renderEmpList();
     updateSelUI();
-    // re-check all boxes
-    employees.forEach(e => {
-      const chk = document.getElementById('chk-' + e._id);
-      if (chk) chk.checked = true;
-    });
   }
 
   function clearSel() {
@@ -551,11 +594,11 @@
             ${bloodHtml}
           </div>
           <div class="info-col">
-            <div class="emp-card-name">${emp.employeeName}</div>
-            <div class="emp-card-desig">${emp.designation}</div>
-            ${emp.department ? `<div class="emp-card-dept">${emp.department}</div>` : ''}
+            <div class="emp-card-name">${esc(emp.employeeName)}</div>
+            <div class="emp-card-desig">${esc(emp.designation)}</div>
+            ${emp.department ? `<div class="emp-card-dept">${esc(emp.department)}</div>` : ''}
             <hr class="id-divider">
-            <div class="emp-card-ein">ID: ${emp.ein || '—'}</div>
+            <div class="emp-card-ein">ID: ${esc(emp.ein) || '—'}</div>
           </div>
         </div>
 
@@ -569,15 +612,63 @@
       </div>`;
   }
 
+  function buildBackHTML(emp, validYear) {
+    const school  = getSchool(emp);
+    const theme   = emp.section === 'Global' ? 'theme-global' : 'theme-state';
+    const logoHtml = school && school.logo
+      ? `<img class="logo-img" src="${esc(school.logo)}" alt="logo">`
+      : `<div class="logo-placeholder">🏫</div>`;
+    const name  = school ? school.schoolName : (emp.section === 'Global' ? 'Global School' : "St. Xavier's");
+    const lines = [];
+    if (school && school.address) lines.push(esc(school.address));
+    const contact = [school && school.phone, school && school.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ');
+    if (contact) lines.push(contact);
+    return `
+      <div class="id-card ${theme}">
+        <div class="card-header">
+          ${logoHtml}
+          <div class="header-text">
+            <div class="school-name">${esc(name)}</div>
+            <div class="school-sub">Staff Identity Card</div>
+          </div>
+        </div>
+        <div class="back-body">
+          <div class="back-title">If found, please return to</div>
+          <div class="back-school">${esc(name)}</div>
+          ${lines.map(l => `<div class="back-line">${l}</div>`).join('')}
+          <div class="back-note">This card is the property of the school, is not transferable and must be carried while on campus. Report loss immediately to the office.</div>
+        </div>
+        <div class="back-sign">
+          <div class="sign-box">ID: ${esc(emp.ein) || '—'}</div>
+          <div class="sign-box"><div class="sign-line"></div>Authorised Signatory</div>
+        </div>
+      </div>`;
+  }
+
   function renderCardPreview(emp, validYear, container) {
-    container.innerHTML = buildCardHTML(emp, validYear);
+    container.innerHTML =
+      `<div class="preview-side-label">FRONT</div>${buildCardHTML(emp, validYear)}` +
+      `<div class="preview-side-label" style="margin-top:14px;">BACK</div>${buildBackHTML(emp, validYear)}`;
+  }
+
+  function refreshPreview() {
+    if (activeEmp) renderCardPreview(activeEmp, document.getElementById('selValidity').value, document.getElementById('cardPreviewWrap'));
+  }
+
+  // Cards for one employee according to the "Print" selector (both = front and back side by side)
+  function printCardsHTML(emp, validYear) {
+    const sides = document.getElementById('selSides').value;
+    const wrap = html => `<div class="print-card-wrap">${html}</div>`;
+    let out = '';
+    if (sides !== 'back')  out += wrap(buildCardHTML(emp, validYear));
+    if (sides !== 'front') out += wrap(buildBackHTML(emp, validYear));
+    return out;
   }
 
   function printOne() {
     if (!activeEmp) return;
     const validYear = document.getElementById('selValidity').value;
-    document.getElementById('printGrid').innerHTML =
-      `<div class="print-card-wrap">${buildCardHTML(activeEmp, validYear)}</div>`;
+    document.getElementById('printGrid').innerHTML = printCardsHTML(activeEmp, validYear);
     window.print();
   }
 
@@ -609,9 +700,7 @@
     const validYear = document.getElementById('selValidity').value;
     const selected  = employees.filter(e => selectedIds.has(e._id));
     if (selected.length === 0) { alert('Select at least one employee.'); return; }
-    document.getElementById('printGrid').innerHTML = selected.map(emp =>
-      `<div class="print-card-wrap">${buildCardHTML(emp, validYear)}</div>`
-    ).join('');
+    document.getElementById('printGrid').innerHTML = selected.map(emp => printCardsHTML(emp, validYear)).join('');
     window.print();
   }
 </script>
