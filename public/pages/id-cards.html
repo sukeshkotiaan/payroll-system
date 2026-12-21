@@ -105,10 +105,10 @@
     .validity-select { border: 1px solid #d0d0d0; border-radius: 6px; padding: 6px 10px; font-size: 13px; background: #fff; }
 
     /* ── ID CARD ── */
-    /* CR80 landscape: 85.6mm × 54mm — classic school staff ID */
+    /* CR80 portrait: 54mm × 85.6mm — vertical school staff ID */
     .id-card-wrap { position: relative; }
     .id-card {
-      width: 85.6mm; height: 54mm;
+      width: 54mm; height: 85.6mm;
       border-radius: 4mm;
       overflow: hidden;
       box-shadow: 0 4px 20px rgba(0,0,0,0.22);
@@ -158,26 +158,27 @@
     }
 
     .card-header {
-      display: flex; align-items: center; gap: 2mm; padding: 2mm 3mm;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1mm; padding: 2.5mm 3mm 1.5mm;
       position: relative; z-index: 1; flex-shrink: 0;
     }
-    .logo-img { height: 9mm; width: auto; object-fit: contain; flex-shrink: 0; }
+    .logo-img { height: 10mm; width: auto; object-fit: contain; flex-shrink: 0; }
     .logo-placeholder { height: 9mm; width: 9mm; background: rgba(255,255,255,0.2); border-radius: 1mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 5mm; }
     .header-text { flex: 1; min-width: 0; }
     .school-name { font-size: 2.8mm; font-weight: 700; line-height: 1.2; }
     .school-sub  { font-size: 1.9mm; color: rgba(255,255,255,0.65); margin-top: 0.5mm; }
 
     .card-body {
-      flex: 1; display: flex; gap: 3mm; padding: 2mm 3mm;
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5mm;
+      padding: 2mm 3mm; text-align: center;
       position: relative; z-index: 1; min-height: 0;
     }
     .photo-col { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1mm; }
     .emp-photo {
-      width: 18mm; height: 22mm; border-radius: 1.5mm; object-fit: cover;
+      width: 21mm; height: 26mm; border-radius: 1.5mm; object-fit: cover;
       border: 0.5mm solid rgba(255,255,255,0.4); background: rgba(255,255,255,0.1);
     }
     .photo-placeholder {
-      width: 18mm; height: 22mm; border-radius: 1.5mm;
+      width: 21mm; height: 26mm; border-radius: 1.5mm;
       border: 0.5mm solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.1);
       display: flex; align-items: center; justify-content: center; font-size: 8mm;
     }
@@ -186,34 +187,34 @@
       border-radius: 2mm; white-space: nowrap;
     }
 
-    .info-col { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.5mm; min-width: 0; }
-    .emp-card-name  { font-size: 3.2mm; font-weight: 700; line-height: 1.2; }
+    .info-col { display: flex; flex-direction: column; align-items: center; gap: 1mm; min-width: 0; width: 100%; }
+    .emp-card-name  { font-size: 3.6mm; font-weight: 700; line-height: 1.2; }
     .emp-card-desig { font-size: 2.3mm; font-weight: 600; }
     .emp-card-dept  { font-size: 2mm; color: rgba(255,255,255,0.55); }
     .emp-card-ein   { font-size: 2mm; font-family: 'Courier New', monospace; margin-top: 1mm; }
-    .id-divider { border: none; border-top: 0.2mm solid rgba(255,255,255,0.15); margin: 0.5mm 0; }
+    .id-divider { border: none; border-top: 0.2mm solid rgba(255,255,255,0.15); margin: 0.5mm 0; width: 60%; }
 
     .card-footer {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 1.5mm 3mm; position: relative; z-index: 1; flex-shrink: 0;
+      display: flex; flex-direction: column; align-items: center; gap: 1mm; text-align: center;
+      padding: 2mm 3mm; position: relative; z-index: 1; flex-shrink: 0;
     }
     .validity-tag {
       font-size: 1.8mm; font-weight: 700; padding: 0.8mm 2.5mm;
       border-radius: 2mm; letter-spacing: 0.2mm;
     }
-    .footer-contact { font-size: 1.7mm; color: rgba(255,255,255,0.55); text-align: right; line-height: 1.4; }
+    .footer-contact { font-size: 1.8mm; color: rgba(255,255,255,0.55); text-align: center; line-height: 1.4; }
 
     /* ── Card back ── */
     .back-body {
       flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.2mm;
-      padding: 1.5mm 4mm; position: relative; z-index: 1; min-height: 0; text-align: center;
+      padding: 1.5mm 4mm; position: relative; z-index: 1; min-height: 0; text-align: center; overflow: hidden;
     }
     .back-title { font-size: 2.1mm; font-weight: 700; letter-spacing: 0.2mm; opacity: 0.8; text-transform: uppercase; }
     .back-school { font-size: 2.6mm; font-weight: 700; }
     .back-line { font-size: 2mm; line-height: 1.35; opacity: 0.85; }
     .back-note { font-size: 1.7mm; line-height: 1.35; opacity: 0.6; margin-top: 0.5mm; }
-    .back-sign { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 4mm 1.5mm; position: relative; z-index: 1; flex-shrink: 0; }
-    .sign-box { width: 28mm; text-align: center; font-size: 1.7mm; opacity: 0.8; }
+    .back-sign { display: flex; flex-direction: column; align-items: center; gap: 2.5mm; padding: 0 4mm 3mm; position: relative; z-index: 1; flex-shrink: 0; }
+    .sign-box { width: 36mm; text-align: center; font-size: 1.7mm; opacity: 0.8; }
     .sign-box .sign-line { border-top: 0.25mm solid rgba(255,255,255,0.6); margin-bottom: 0.6mm; }
     .preview-side-label { font-size: 11px; font-weight: 600; color: #888; margin: 4px 0; text-align: center; }
 
@@ -226,7 +227,7 @@
 
       .print-grid {
         display: grid;
-        grid-template-columns: repeat(2, 85.6mm);
+        grid-template-columns: repeat(3, 54mm);
         gap: 6mm;
         justify-content: center;
       }
@@ -234,8 +235,8 @@
       /* Force backgrounds/colours to print even when "Background graphics" is off */
       .id-card, .id-card * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       .id-card {
-        width: 85.6mm !important;
-        height: 54mm !important;
+        width: 54mm !important;
+        height: 85.6mm !important;
         box-shadow: none;
         border: 0.2mm solid #ccc;
       }
@@ -647,9 +648,9 @@
   }
 
   function renderCardPreview(emp, validYear, container) {
-    container.innerHTML =
-      `<div class="preview-side-label">FRONT</div>${buildCardHTML(emp, validYear)}` +
-      `<div class="preview-side-label" style="margin-top:14px;">BACK</div>${buildBackHTML(emp, validYear)}`;
+    container.innerHTML = `<div style="display:flex; gap:20px; justify-content:center; flex-wrap:wrap;">` +
+      `<div><div class="preview-side-label">FRONT</div>${buildCardHTML(emp, validYear)}</div>` +
+      `<div><div class="preview-side-label">BACK</div>${buildBackHTML(emp, validYear)}</div></div>`;
   }
 
   function refreshPreview() {
