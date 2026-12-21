@@ -117,35 +117,30 @@
       position: relative;
     }
 
-    /* State (Xaviers) card theme — deep navy */
-    .id-card.theme-state {
-      background: linear-gradient(165deg, #002060 0%, #003080 60%, #001840 100%);
-      color: #fff;
+    /* Both card themes share one sandy-beige background with dark text; only the accent differs */
+    .id-card.theme-state, .id-card.theme-global {
+      background: linear-gradient(165deg, #f6ead0 0%, #ecd9ae 60%, #e2cb98 100%);
+      color: #1f2a44;
     }
-    .id-card.theme-state .card-header { background: rgba(255,255,255,0.08); border-bottom: 1px solid rgba(255,255,255,0.15); }
-    .id-card.theme-state .card-footer { background: rgba(255,255,255,0.1); border-top: 1px solid rgba(255,255,255,0.15); }
-    .id-card.theme-state .school-name { color: #ffd700; }
-    .id-card.theme-state .emp-card-name { color: #fff; }
-    .id-card.theme-state .emp-card-desig { color: #a8c4ff; }
-    .id-card.theme-state .emp-card-ein  { color: #7aa0e8; }
-    .id-card.theme-state .validity-tag  { background: #ffd700; color: #002060; }
-    .id-card.theme-state .blood-tag     { background: rgba(255,100,80,0.25); color: #ff9980; border: 1px solid rgba(255,100,80,0.4); }
-    .id-card.theme-state .watermark     { opacity: 0.04; }
-
-    /* Global card theme — dark teal */
-    .id-card.theme-global {
-      background: linear-gradient(165deg, #004d40 0%, #00695c 60%, #003830 100%);
-      color: #fff;
-    }
-    .id-card.theme-global .card-header { background: rgba(255,255,255,0.08); border-bottom: 1px solid rgba(255,255,255,0.15); }
-    .id-card.theme-global .card-footer { background: rgba(255,255,255,0.1); border-top: 1px solid rgba(255,255,255,0.15); }
-    .id-card.theme-global .school-name { color: #80cbc4; }
-    .id-card.theme-global .emp-card-name { color: #fff; }
-    .id-card.theme-global .emp-card-desig { color: #a7d8d5; }
-    .id-card.theme-global .emp-card-ein  { color: #80b5b3; }
-    .id-card.theme-global .validity-tag  { background: #80cbc4; color: #003830; }
-    .id-card.theme-global .blood-tag     { background: rgba(255,100,80,0.25); color: #ff9980; border: 1px solid rgba(255,100,80,0.4); }
-    .id-card.theme-global .watermark     { opacity: 0.04; }
+    .id-card.theme-state  { --accent: #002060; }
+    .id-card.theme-global { --accent: #00695c; }
+    .id-card .card-header { background: rgba(0,0,0,0.05); border-bottom: 1px solid rgba(0,0,0,0.12); }
+    .id-card .card-footer { background: rgba(0,0,0,0.05); border-top: 1px solid rgba(0,0,0,0.12); }
+    .id-card .school-name { color: var(--accent); }
+    .id-card .school-sub  { color: rgba(31,42,68,0.7); }
+    .id-card .emp-card-name { color: #1f2a44; }
+    .id-card .emp-card-desig { color: var(--accent); }
+    .id-card .emp-card-dept  { color: rgba(31,42,68,0.65); }
+    .id-card .emp-card-ein   { color: #5a4a2a; }
+    .id-card .id-divider     { border-top-color: rgba(0,0,0,0.18); }
+    .id-card .footer-contact { color: rgba(31,42,68,0.7); }
+    .id-card .validity-tag   { background: var(--accent); color: #fff; }
+    .id-card .blood-tag      { background: rgba(200,40,30,0.12); color: #b3261e; border: 1px solid rgba(200,40,30,0.35); }
+    .id-card .emp-photo, .id-card .photo-placeholder { border-color: rgba(0,0,0,0.25); background: rgba(255,255,255,0.45); }
+    .id-card .logo-placeholder { background: rgba(0,0,0,0.08); }
+    .id-card .watermark { opacity: 0.05; }
+    .id-card .watermark-text { color: #5a4a2a; }
+    .id-card .sign-box .sign-line { border-top-color: rgba(31,42,68,0.6); }
 
     .watermark {
       position: absolute; inset: 0;
@@ -158,27 +153,27 @@
     }
 
     .card-header {
-      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1mm; padding: 2.5mm 3mm 1.5mm;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1mm; padding: 2mm 3mm 1mm;
       position: relative; z-index: 1; flex-shrink: 0;
     }
-    .logo-img { height: 10mm; width: auto; object-fit: contain; flex-shrink: 0; }
+    .logo-img { height: 9mm; width: auto; object-fit: contain; flex-shrink: 0; }
     .logo-placeholder { height: 9mm; width: 9mm; background: rgba(255,255,255,0.2); border-radius: 1mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 5mm; }
     .header-text { flex: 1; min-width: 0; }
     .school-name { font-size: 2.8mm; font-weight: 700; line-height: 1.2; }
     .school-sub  { font-size: 1.9mm; color: rgba(255,255,255,0.65); margin-top: 0.5mm; }
 
     .card-body {
-      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5mm;
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2mm;
       padding: 2mm 3mm; text-align: center;
       position: relative; z-index: 1; min-height: 0;
     }
     .photo-col { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1mm; }
     .emp-photo {
-      width: 21mm; height: 26mm; border-radius: 1.5mm; object-fit: cover;
+      width: 19mm; height: 24mm; border-radius: 1.5mm; object-fit: cover;
       border: 0.5mm solid rgba(255,255,255,0.4); background: rgba(255,255,255,0.1);
     }
     .photo-placeholder {
-      width: 21mm; height: 26mm; border-radius: 1.5mm;
+      width: 19mm; height: 24mm; border-radius: 1.5mm;
       border: 0.5mm solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.1);
       display: flex; align-items: center; justify-content: center; font-size: 8mm;
     }
@@ -402,12 +397,53 @@
     });
   }
 
+  // Logos are often saved with a solid (usually white) background. Flood-fill from the edges
+  // and make that colour transparent so the card colour shows through.
+  // shortcut: matches one background colour within a tolerance, soft edges may keep a faint halo; upload a transparent PNG for a perfect result.
+  function makeLogoTransparent(src) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
+          const im = ctx.getImageData(0, 0, w, h), d = im.data;
+          if (d[3] < 250) return resolve(src);               // corner already transparent
+          const bg = [d[0], d[1], d[2]], TOL = 50;
+          const isBg = i => d[i+3] > 0 && Math.abs(d[i]-bg[0]) <= TOL && Math.abs(d[i+1]-bg[1]) <= TOL && Math.abs(d[i+2]-bg[2]) <= TOL;
+          const stack = [];
+          for (let x = 0; x < w; x++) stack.push(x, (h-1)*w + x);
+          for (let y = 0; y < h; y++) stack.push(y*w, y*w + w-1);
+          while (stack.length) {
+            const p = stack.pop(), i = p*4;
+            if (!isBg(i)) continue;
+            d[i+3] = 0;
+            const x = p % w;
+            if (x > 0) stack.push(p-1);
+            if (x < w-1) stack.push(p+1);
+            if (p >= w) stack.push(p-w);
+            if (p < w*(h-1)) stack.push(p+w);
+          }
+          ctx.putImageData(im, 0, 0);
+          resolve(c.toDataURL('image/png'));
+        } catch (e) { resolve(src); }
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    });
+  }
+
   async function loadSchoolInfo() {
     try {
       const res = await fetch('/api/schoolinfo');
       const data = await res.json();
       if (data.success && data.schools) {
         data.schools.forEach(s => { schoolInfoCache[s.schoolType] = s; });
+        await Promise.all(Object.values(schoolInfoCache).map(async s => {
+          if (s.logo) s.logo = await makeLogoTransparent(s.logo);
+        }));
       }
     } catch(e) { console.error('schoolinfo error', e); }
   }
