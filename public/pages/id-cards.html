@@ -667,11 +667,19 @@
     return out;
   }
 
+  // The browser's "Save as PDF" uses the page title as the file name
+  function printAs(name) {
+    const old = document.title;
+    document.title = name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    window.addEventListener('afterprint', () => { document.title = old; }, { once: true });
+    window.print();
+  }
+
   function printOne() {
     if (!activeEmp) return;
     const validYear = document.getElementById('selValidity').value;
     document.getElementById('printGrid').innerHTML = printCardsHTML(activeEmp, validYear);
-    window.print();
+    printAs(`${validYear}-${activeEmp.ein || 'NOEIN'}-${activeEmp.employeeName}`);
   }
 
   async function markPrinted() {
@@ -703,7 +711,10 @@
     const selected  = employees.filter(e => selectedIds.has(e._id));
     if (selected.length === 0) { alert('Select at least one employee.'); return; }
     document.getElementById('printGrid').innerHTML = selected.map(emp => printCardsHTML(emp, validYear)).join('');
-    window.print();
+    // One employee: year-EIN-name. Several share one PDF, so they get a batch name.
+    printAs(selected.length === 1
+      ? `${validYear}-${selected[0].ein || 'NOEIN'}-${selected[0].employeeName}`
+      : `${validYear}-ID-Cards-${selected.length}-employees`);
   }
 </script>
 <script src="/toast.js"></script>
