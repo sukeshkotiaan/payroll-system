@@ -456,10 +456,11 @@
 
   function visibleEmps() {
     if (!searchTerm) return employees;
-    return employees.filter(e =>
-      (e.employeeName || '').toLowerCase().includes(searchTerm) ||
-      (e.ein || '').toLowerCase().includes(searchTerm) ||
-      (e.designation || '').toLowerCase().includes(searchTerm));
+    const words = searchTerm.split(/\s+/); // every word must match, so "Pranali Gharat" finds "Pranali Anant Gharat"
+    return employees.filter(e => {
+      const hay = ((e.employeeName || '') + ' ' + (e.ein || '') + ' ' + (e.designation || '')).toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
   }
 
   function renderEmpList() {
@@ -573,7 +574,7 @@
       : `<div class="photo-placeholder">👤</div>`;
 
     const bloodHtml = emp.bloodGroup
-      ? `<div class="blood-tag">${emp.bloodGroup}</div>`
+      ? `<div class="blood-tag">${esc(emp.bloodGroup)}</div>`
       : '';
 
     return `
@@ -584,7 +585,7 @@
           ${logoHtml}
           <div class="header-text">
             <div class="school-name">${schoolName}</div>
-            <div class="school-sub">${emp.section === 'State' ? emp.location + ' Branch' : 'Thane'} · Staff Identity Card</div>
+            <div class="school-sub">${emp.section === 'State' ? esc(emp.location) + ' Branch' : 'Thane'} · Staff Identity Card</div>
           </div>
         </div>
 
