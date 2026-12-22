@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Leave Balances — Payroll System</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; }
+    .header { background: #1a73e8; color: white; padding: 15px 30px; }
+    .header h1 { font-size: 20px; }
+    .container { padding: 20px; max-width: 1200px; margin: 0 auto; }
+    .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .filters select, .filters input { padding: 9px 11px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; }
+    .filters input { min-width: 240px; }
+    .note { font-size: 12px; color: #555; margin-bottom: 12px; line-height: 1.5; }
+    #msg { font-size: 13px; margin-bottom: 8px; min-height: 18px; color: #c5221f; }
+    .table-wrap { background: white; border-radius: 12px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid #eee; text-align: left; white-space: nowrap; }
+    th { background: #f8f9fa; font-size: 12px; color: #555; }
+    td.num { text-align: right; }
+    td.unpaid { color: #c5221f; font-weight: 700; }
+    td input { width: 62px; padding: 5px; border: 1px solid #ddd; border-radius: 5px; }
+  </style>
+</head>
+<body>
+  <div class="header"><h1>🌴 Leave Balances</h1></div>
+
+  <div class="container">
+    <div class="filters">
+      <select id="selMonth" aria-label="Month"></select>
+      <select id="selYear" aria-label="Year"></select>
+      <input id="search" placeholder="Search name, EIN or location…" aria-label="Search">
+    </div>
+    <p class="note">
+      Balances are worked out from attendance up to the selected month. <b>Unpaid</b> is leave that will be cut from that month's salary.<br>
+      <b>Already used</b> is leave taken this year that is <u>not</u> entered in attendance here. Type it once; it saves automatically.
+    </p>
+    <div id="msg" role="status"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>EIN</th><th>Name</th><th>Location</th><th>Joined</th>
+            <th>CL used</th><th>CL left</th><th>SL used</th><th>SL left</th><th>Unpaid days</th>
+            <th>CL already used</th><th>SL already used</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const MONTHS = ['January','February','March','April','May','June',
+      'July','August','September','October','November','December'];
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    let rows = [];
+
+    function render() {
+      const q = $('search').value.trim().toLowerCase();
+      const shown = rows.filter(r => (r.name + ' ' + r.ein + ' ' + r.location).toLowerCase().includes(q));
+      $('rows').innerHTML = shown.map(r => `
+        <tr>
+          <td>${esc(r.ein)}</td>
+          <td>${esc(r.name)}${r.fullAttendance ? ' <small>(full attendance: never cut)</small>' : ''}</td>
+          <td>${esc(r.location)}</td>
+          <td>${r.dateOfJoining ? new Date(r.dateOfJoining).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : ''}</td>
+          <td class="num">${r.clUsed}</td><td class="num">${r.clLeft}</td>
+          <td class="num">${r.slUsed}</td><td class="num">${r.slLeft}</td>
+          <td class="num ${r.lop && !r.fullAttendance ? 'unpaid' : ''}">${r.fullAttendance ? 0 : r.lop}</td>
+          <td><input type="number" min="0" max="8" step="0.5" value="${r.openingCL}" data-ein="${esc(r.ein)}" data-k="cl" aria-label="CL already used, ${esc(r.name)}"></td>
+          <td><input type="number" min="0" max="5" step="0.5" value="${r.openingSL}" data-ein="${esc(r.ein)}" data-k="sl" aria-label="SL already used, ${esc(r.name)}"></td>
+        </tr>`).join('') || '<tr><td colspan="11">No employees found.</td></tr>';
+    }
+
+    async function load() {
+      $('msg').textContent = '';
+      $('rows').innerHTML = '<tr><td colspan="11">Loading…</td></tr>';
+      try {
+        const res = await fetch(`/api/leave?month=${$('selMonth').value}&year=${$('selYear').value}`);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message);
+        rows = data.rows;
+        render();
+      } catch (e) {
+        rows = [];
+        $('rows').innerHTML = '';
+        $('msg').textContent = 'Could not load: ' + e.message;
+      }
+    }
+
+    $('rows').addEventListener('change', async e => {
+      const { ein, k } = e.target.dataset;
+      if (!ein) return;
+      const row = rows.find(r => r.ein === ein);
+      const body = { ein, month: $('selMonth').value, year: $('selYear').value, cl: row.openingCL, sl: row.openingSL };
+      body[k] = Number(e.target.value || 0);
+      try {
+        const res = await fetch('/api/leave/opening', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message);
+        await load();
+      } catch (err) {
+        e.target.value = k === 'cl' ? row.openingCL : row.openingSL;
+        $('msg').textContent = 'Not saved: ' + err.message;
+      }
+    });
+
+    const now = new Date();
+    $('selMonth').innerHTML = MONTHS.map(m => `<option>${m}</option>`).join('');
+    $('selMonth').value = MONTHS[now.getMonth()];
+    $('selYear').innerHTML = [-1, 0, 1].map(d => `<option>${now.getFullYear() + d}</option>`).join('');
+    $('selYear').value = now.getFullYear();
+    $('selMonth').onchange = $('selYear').onchange = load;
+    $('search').oninput = render;
+    load();
+  </script>
+  <script src="/toast.js"></script>
+  <script src="/nav.js"></script>
+</body>
+</html>
