@@ -57,6 +57,12 @@ const employeeSchema = new mongoose.Schema({
   senderAccountNo: { type: String, default: '' },
   originatorName: { type: String, default: '' },
   fullAttendance: { type: Boolean, default: false },
+  // CL/SL used in a leave year before attendance was kept in this system
+  leaveOpening: {
+    session: { type: String, default: '' }, // e.g. "2026-27"
+    cl: { type: Number, default: 0 },
+    sl: { type: Number, default: 0 }
+  },
   bankVerificationStatus: { type: String, enum: ['Not Filled', 'Pending', 'Verified'], default: 'Not Filled' },
   bankVerifiedBy: { type: String, default: '' },
   bankVerifiedAt: { type: Date, default: null },

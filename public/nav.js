@@ -56,6 +56,7 @@
     { label: 'Payroll Status', href: '/payroll-status',     icon: 'status',      show: !isSup,                     permKey: 'payroll' },
     { label: 'Payslip',        href: '/payslip',            icon: 'payslip',     show: true,                       permKey: 'payslip' },
     { label: 'Attendance',     href: '/attendance',         icon: 'attendance',  show: true,                       permKey: 'attendance' },
+    { label: 'Leave Balances', href: '/leave',              icon: 'attendance',  show: !isSup,                     permKey: isSup ? null : 'attendance' },
     { section: 'HR & Finance' },
     { label: 'Exits',          href: '/exits',              icon: 'exits',       show: !isAcct && !isSup,          permKey: 'exits' },
     { label: 'Loans',          href: '/loans',              icon: 'loans',       show: !isSup,                     permKey: 'loans' },

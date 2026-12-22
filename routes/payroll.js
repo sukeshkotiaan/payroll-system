@@ -14,6 +14,7 @@ const TDS = require('../models/TDS');
 const Loan = require('../models/Loan');
 const Appraisal = require('../models/Appraisal');
 const { safeError } = require('../middleware/security');
+const { loadLeave, applyLeave } = require('../lib/leave');
 
 const MONTHS = ['January','February','March','April','May','June',
   'July','August','September','October','November','December'];
@@ -443,6 +444,7 @@ router.post('/process', isLoggedIn, isAdmin, async (req, res) => {
     );
 
     // Calculate payroll for each employee
+    const leaveMap = await loadLeave(employees, month, year);
     const records = [];
     let totalGross = 0, totalPF = 0, totalPT = 0,
       totalESIC = 0, totalTDS = 0, totalNet = 0;
@@ -482,6 +484,10 @@ router.post('/process', isLoggedIn, isAdmin, async (req, res) => {
         }
       }
       const empForCalc = { ...emp.toObject(), monthlySalary: appliedSalary };
+
+      const leave = emp.fullAttendance ? null : leaveMap.get(emp.ein);
+      if (leave) attRecord = applyLeave(attRecord, leave);
+      if (leave && leave.lop) midTermNote += ' [Unpaid leave ' + leave.lop + ' day(s): CL/SL limit]';
 
       const calc = calculatePayroll(empForCalc, attRecord, rules, month);
 
@@ -941,6 +947,7 @@ router.post('/process-all', isLoggedIn, isAdmin, async (req, res) => {
           continue;
         }
 
+        const leaveMap = await loadLeave(employees, month, year);
         const records = [];
         let totalGross = 0, totalPF = 0, totalPT = 0,
           totalESIC = 0, totalTDS = 0, totalNet = 0;
@@ -959,6 +966,8 @@ router.post('/process-all', isLoggedIn, isAdmin, async (req, res) => {
           }
           const ap = groupAppraisalMap[emp.ein];
           const empForCalc = { ...emp.toObject(), monthlySalary: ap.monthlySalary };
+          const leave = emp.fullAttendance ? null : leaveMap.get(emp.ein);
+          if (leave) attRecord = applyLeave(attRecord, leave);
           const calc = calculatePayroll(empForCalc, attRecord, rules, month);
           records.push({
             ein: emp.ein, employeeId: emp._id,
@@ -969,7 +978,8 @@ router.post('/process-all', isLoggedIn, isAdmin, async (req, res) => {
             tdsLabel: emp.tdsLabel || 'Income Tax',
             remarks: emp.fullAttendance
               ? '[Full attendance exception]' + (groupCarriedEINs.has(emp.ein) ? ' [Salary carried fwd from FY ' + ap._fromFY + ']' : '')
-              : (groupCarriedEINs.has(emp.ein) ? '[Salary carried fwd from FY ' + ap._fromFY + ']' : ''),
+              : (groupCarriedEINs.has(emp.ein) ? '[Salary carried fwd from FY ' + ap._fromFY + ']' : '')
+                + (leave && leave.lop ? ' [Unpaid leave ' + leave.lop + ' day(s): CL/SL limit]' : ''),
             ...calc
           });
           totalGross += calc.grossSalary;

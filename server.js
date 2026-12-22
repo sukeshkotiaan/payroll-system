@@ -189,6 +189,7 @@ app.use('/api/email', require('./routes/email'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/loans', require('./routes/loans'));
 app.use('/api/extra-pay', require('./routes/extra-pay'));
+app.use('/api/leave', require('./routes/leave'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/photo-upload', require('./routes/photo-upload'));
 
@@ -210,6 +211,10 @@ app.get('/exits', (req, res) => {
 });
 app.get('/users', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'pages', 'users.html'));
+});
+
+app.get('/leave', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pages', 'leave.html'));
 });
 
 app.get('/attendance', (req, res) => {
