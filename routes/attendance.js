@@ -5,6 +5,7 @@ const Employee = require('../models/Employee');
 const { isLoggedIn, isAdmin, notSupervisor } = require('../middleware/auth');
 const { safeError, getMgtEins } = require('../middleware/security');
 const { logAudit } = require('./security');
+const { backupAttendance, copy: backupCopy } = require('../lib/backup');
 
 const MONTHS = ['January','February','March','April','May','June',
   'July','August','September','October','November','December'];
@@ -66,8 +67,13 @@ function mergeRecords(stored, sent) {
   return [...records.values()];
 }
 
+// A group has one sheet and may have several supervisors: access follows their own staff
+async function teamEins(user) {
+  return new Set(await Employee.distinct('ein', { supervisorId: user.id, isActive: true }));
+}
+
 // Can this user READ this attendance record?
-function canAccessAttendance(user, attendance) {
+async function canAccessAttendance(user, attendance) {
   if (user.role === 'admin' || user.role === 'management') return true;
   if (user.role === 'accountant') {
     const branches = user.branches || [];
@@ -75,7 +81,8 @@ function canAccessAttendance(user, attendance) {
     return !attendance.location || branches.includes(attendance.location);
   }
   if (user.role === 'supervisor') {
-    return attendance.supervisorId && attendance.supervisorId.toString() === user.id.toString();
+    const { location, section, profile } = attendance;
+    return !!await Employee.exists({ supervisorId: user.id, location, section, profile, isActive: true });
   }
   return false;
 }
@@ -94,11 +101,8 @@ function canEditAttendance(user, attendance) {
     if (branches.includes('all')) return true;
     return !attendance.location || branches.includes(attendance.location);
   }
-  // Supervisor: only own Open records
-  if (user.role === 'supervisor') {
-    if (st === 'Submitted') return false;
-    return attendance.supervisorId && attendance.supervisorId.toString() === user.id.toString();
-  }
+  // Supervisor: any Open sheet, for their own staff only (each route checks the EINs)
+  if (user.role === 'supervisor') return st !== 'Submitted';
   return false;
 }
 
@@ -107,11 +111,16 @@ function canEditAttendance(user, attendance) {
 let writeQueue = Promise.resolve();
 router.use((req, res, next) => {
   if (req.method === 'GET') return next();
-  writeQueue = writeQueue.then(() => new Promise(done => {
-    if (res.closed) return done();
-    res.on('close', done);
-    next();
-  }));
+  writeQueue = writeQueue.then(async () => {
+    // Not before a restore: that would overwrite the copy about to be restored
+    if (req.path !== '/restore' && req.session?.user)
+      await backupAttendance().catch(err => console.error('[attendance backup]', err.message));
+    await new Promise(done => {
+      if (res.closed) return done();
+      res.on('close', done);
+      next();
+    });
+  });
 });
 
 // Sheet entry for an employee, added if they joined the group after the sheet was started
@@ -138,7 +147,12 @@ router.get('/', isLoggedIn, async (req, res) => {
         filter.location = { $in: user.branches };
       }
     }
-    if (user.role === 'supervisor') filter.supervisorId = user.id;
+    if (user.role === 'supervisor') {
+      const team = await Employee.find({ supervisorId: user.id, isActive: true }).select('location section profile');
+      filter.$or = team.length
+        ? team.map(e => ({ location: e.location, section: e.section, profile: e.profile }))
+        : [{ _id: null }];
+    }
     if (req.query.month)    filter.month    = req.query.month;
     if (req.query.year)     filter.year     = parseInt(req.query.year);
     if (req.query.location) filter.location = req.query.location;
@@ -191,6 +205,46 @@ router.get('/supervisors/list', isLoggedIn, notSupervisor, async (req, res) => {
     return res.json({ success: true, supervisors });
   } catch (err) {
     return res.status(500).json({ success: false, message: safeError(err, 'attendance supervisors list') });
+  }
+});
+
+// When was the daily copy taken
+router.get('/backup', isLoggedIn, isAdmin, async (req, res) => {
+  try {
+    const taken = await backupCopy().findOne({ _id: 'taken' });
+    return res.json({ success: true, takenAt: taken?.at || null });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: safeError(err, 'attendance backup') });
+  }
+});
+
+// Fill blanks from the daily copy. Anything marked since is kept.
+router.post('/restore', isLoggedIn, isAdmin, async (req, res) => {
+  try {
+    const { month, year } = req.body;
+    if (!month || !year) return res.status(400).json({ success: false, message: 'Month and year required' });
+    const saved = await backupCopy().find({ month: String(month), year: parseInt(year) }).toArray();
+    if (!saved.length) return res.status(404).json({ success: false, message: 'The copy has no attendance for this month' });
+    const count = records => records.reduce((n, r) => n + r.days.filter(d => d.status).length, 0);
+    let restored = 0;
+    for (const old of saved) {
+      const { location, section, profile } = old;
+      const sheet = await Attendance.findOne({ month: old.month, year: old.year, location, section, profile });
+      if (!sheet) { await Attendance.create(old); restored += count(old.records); continue; }
+      if (normaliseStatus(sheet.status) === 'Locked') continue;
+      const before = count(sheet.records);
+      sheet.records = mergeRecords(old.records, sheet.toObject().records);
+      restored += count(sheet.records) - before;
+      sheet.updatedAt = new Date();
+      sheet.markModified('records');
+      await sheet.save();
+    }
+    const u = req.session.user;
+    await logAudit(u.id, u.username, u.fullName, u.role, 'ATTENDANCE_RESTORED', `Restored ${restored} marks for ${month} ${year}`,
+      req.headers['x-forwarded-for'] || req.socket.remoteAddress || '');
+    return res.json({ success: true, message: restored + ' missing marks restored' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: safeError(err, 'attendance restore') });
   }
 });
 
@@ -280,6 +334,9 @@ router.patch('/:id/bulk', isLoggedIn, async (req, res) => {
     if (!attendance) return res.status(404).json({ success: false, message: 'Not found' });
     if (!canEditAttendance(user, attendance))
       return res.status(403).json({ success: false, message: 'Access denied' });
+    const team = user.role === 'supervisor' ? await teamEins(user) : null;
+    if (team && records.some(r => !team.has(r.ein)))
+      return res.status(403).json({ success: false, message: 'Access denied — some employees are not in your team' });
     for (const update of records) {
       const record = await findOrAddRecord(attendance, update.ein);
       if (!record) continue;
@@ -301,7 +358,7 @@ router.patch('/:id/submit', isLoggedIn, async (req, res) => {
     const user = req.session.user;
     const attendance = await Attendance.findById(req.params.id);
     if (!attendance) return res.status(404).json({ success: false, message: 'Not found' });
-    if (!canAccessAttendance(user, attendance))
+    if (!await canAccessAttendance(user, attendance))
       return res.status(403).json({ success: false, message: 'Access denied' });
     const st = normaliseStatus(attendance.status);
     if (st === 'Locked') return res.status(400).json({ success: false, message: 'Attendance is locked' });
@@ -415,10 +472,14 @@ router.get('/:id', isLoggedIn, async (req, res) => {
     const user = req.session.user;
     const record = await Attendance.findById(req.params.id);
     if (!record) return res.status(404).json({ success: false, message: 'Not found' });
-    if (!canAccessAttendance(user, record))
+    if (!await canAccessAttendance(user, record))
       return res.status(403).json({ success: false, message: 'Access denied' });
     const obj = record.toObject();
     obj.status = normaliseStatus(obj.status);
+    if (user.role === 'supervisor') {
+      const team = await teamEins(user);
+      obj.records = obj.records.filter(r => team.has(r.ein));
+    }
     // Strip management employees from embedded records for non-admin/management roles
     if (user.role !== 'admin' && user.role !== 'management') {
       const mgtEins = await getMgtEins();
