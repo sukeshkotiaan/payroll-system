@@ -928,7 +928,8 @@
       let attUrl = '/api/attendance?month=' + encodeURIComponent(month) + '&year=' + year;
       if (location) attUrl += '&location=' + encodeURIComponent(location);
       const attRes = await fetch(attUrl).then(r => r.json());
-      const existingList = attRes.success ? attRes.records : [];
+      if (!attRes.success) throw new Error(attRes.message);
+      const existingList = attRes.records;
 
       // Build lookup: gkey -> { id, status }
       const existingByKey = {};
@@ -938,16 +939,13 @@
       await Promise.all(existingList.map(async rec => {
         const gkey = rec.location + '|' + rec.section + '|' + rec.profile;
         existingByKey[gkey] = { id: rec._id, status: rec.status || '' };
-        try {
-          const full = await fetch('/api/attendance/' + rec._id).then(r => r.json());
-          if (full.success) {
-            const byEin = {};
-            (full.record.records || []).forEach(r => { byEin[r.ein] = r; });
-            existingByEinMap[rec._id] = byEin;
-            const days = full.record.records[0] ? full.record.records[0].daysInMonth || 30 : 30;
-            if (days > currentDaysInMonth) currentDaysInMonth = days;
-          }
-        } catch(ex) {}
+        const full = await fetch('/api/attendance/' + rec._id).then(r => r.json());
+        if (!full.success) throw new Error(full.message);
+        const byEin = {};
+        (full.record.records || []).forEach(r => { byEin[r.ein] = r; });
+        existingByEinMap[rec._id] = byEin;
+        const days = full.record.records[0] ? full.record.records[0].daysInMonth || 30 : 30;
+        if (days > currentDaysInMonth) currentDaysInMonth = days;
       }));
 
       // -- Load all active employees by role --
@@ -1385,6 +1383,7 @@
     const days = currentDaysInMonth;
 
     let matched = 0, skipped = 0;
+    const inFile = new Set();
     _listUploadData.forEach(row => {
       const ein = String(row['EIN'] || '').trim();
       if (!einSet.has(ein)) { skipped++; return; }
@@ -1398,6 +1397,7 @@
         emp.days.push({ day: d, status: validStatuses.includes(val) ? val : '', otHours: 0 });
       }
       recalcEmp(empIdx, viewAttendanceRecords);
+      inFile.add(ein);
       matched++;
     });
 
@@ -1414,7 +1414,7 @@
       const attId = firstEin ? await ensureAttendanceDoc(firstEin) : null;
       if (!attId) { showAlert('listAlertError', 'Could not save — group document not found'); closeListUploadModal(); return; }
 
-      const payload = groupEmps.map(emp => ({
+      const payload = groupEmps.filter(emp => inFile.has(emp.ein)).map(emp => ({
         ein: emp.ein,
         days: emp.days || []
       }));
@@ -1464,6 +1464,9 @@
                 encodeURIComponent(loc) + '&section=' + encodeURIComponent(sec) +
                 '&profile=' + encodeURIComponent(pro) + '&month=' + encodeURIComponent(month) +
                 '&year=' + year)).json();
+              if (empData.success && empData.employees) {
+                empData.employees = empData.employees.filter(e => e.location === loc && e.section === sec && e.profile === pro);
+              }
               if (empData.success && empData.employees && empData.employees.length > 0) {
                 const sname = sec === 'State' ? 'Xaviers' : 'Global';
                 const gname = sname + ' ' + loc + ' ' + pro;
@@ -1499,20 +1502,17 @@
 
       // Load existing attendance data
       for (const g of allGroups) {
-        try {
-          const attRes = await (await fetch('/api/attendance?location=' + encodeURIComponent(g.location) +
-            '&section=' + encodeURIComponent(g.section) + '&profile=' + encodeURIComponent(g.profile) +
-            '&month=' + encodeURIComponent(month) + '&year=' + year)).json();
-          if (attRes.success && attRes.records.length > 0) {
-            const existing = await (await fetch('/api/attendance/' + attRes.records[0]._id)).json();
-            if (existing.success) {
-              existing.record.records.forEach(r => {
-                const idx = attendanceRecords.findIndex(x => x.ein === r.ein);
-                if (idx >= 0) Object.assign(attendanceRecords[idx], r);
-              });
-            }
-          }
-        } catch(ex) {}
+        const attRes = await (await fetch('/api/attendance?location=' + encodeURIComponent(g.location) +
+          '&section=' + encodeURIComponent(g.section) + '&profile=' + encodeURIComponent(g.profile) +
+          '&month=' + encodeURIComponent(month) + '&year=' + year)).json();
+        if (!attRes.success) throw new Error(attRes.message);
+        if (!attRes.records.length) continue;
+        const existing = await (await fetch('/api/attendance/' + attRes.records[0]._id)).json();
+        if (!existing.success) throw new Error(existing.message);
+        existing.record.records.forEach(r => {
+          const idx = attendanceRecords.findIndex(x => x.ein === r.ein);
+          if (idx >= 0) Object.assign(attendanceRecords[idx], r);
+        });
       }
 
       // Populate group dropdown
@@ -1699,6 +1699,19 @@
 
   function showOTInput() { /* OT removed */ }
 
+  // A mark that did not reach the server must be seen, not silently lost
+  function saveDay(id, ein, day, status) {
+    const failed = why => alert('NOT SAVED: ' + ein + ', day ' + day + '. ' + why + ' Reload the page, log in if asked, and mark it again.');
+    if (!id) return failed('The attendance sheet could not be created.');
+    fetch('/api/attendance/' + id + '/day', {
+      method: 'PATCH', credentials: 'include',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ ein, day, status, otHours: 0 })
+    }).then(r => r.json())
+      .then(d => { if (!d.success) failed(d.message); })
+      .catch(() => failed('No reply from the server.'));
+  }
+
   function setStatus(status) {
     if (!pickerEin || !pickerDay) return;
     document.getElementById('statusPicker').style.display = 'none';
@@ -1746,54 +1759,36 @@
       updateSummary('sumTotal','sumPresent','sumCL','sumSL','sumAbsent','sumOT','sumDays', dispRecs);
     }
 
-    // Auto-save
-    if (activeMode === 'edit') {
-      fetch('/api/attendance/' + currentAttendanceId + '/day', {
-        method: 'PATCH', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ ein: pickerEin, day: pickerDay, status, otHours: 0 })
-      }).catch(() => {});
-      return;
-    }
+    // Auto-save. The "+ New" screen saves only with its Save button.
+    if (activeMode === 'new') return;
+    if (activeMode === 'edit') { saveDay(currentAttendanceId, pickerEin, pickerDay, status); return; }
 
     const grp = employeeGroupMap[pickerEin];
     let attId = grp ? grp.id : null;
+    const ein = pickerEin, day = pickerDay;
 
-    if (!attId && isViewMode) {
+    if (!attId) {
       // First edit for this group — auto-create the attendance document, then patch
-      ensureAttendanceDoc(pickerEin).then(id => {
-        if (!id) return;
-        fetch('/api/attendance/' + id + '/day', {
-          method: 'PATCH', credentials: 'include',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ ein: pickerEin, day: pickerDay, status, otHours: 0 })
-        }).catch(() => {});
-      });
+      ensureAttendanceDoc(ein).then(id => saveDay(id, ein, day, status));
       return;
     }
 
-    if (attId) {
-      fetch('/api/attendance/' + attId + '/day', {
-        method: 'PATCH', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ ein: pickerEin, day: pickerDay, status, otHours: 0 })
-      }).catch(() => {});
+    saveDay(attId, ein, day, status);
 
-      // If accountant/management edits a Submitted group → revert to Open for re-review
-      const role = currentUser.role;
-      if (isViewMode && grp && grp.status === 'Submitted' &&
-          (role === 'accountant' || role === 'admin' || role === 'management')) {
-        fetch('/api/attendance/' + attId + '/reopen', { method: 'PATCH', credentials: 'include' })
-          .then(r => r.json()).then(d => {
-            if (d.success) {
-              grp.status = '';
-              const gMeta = viewGroupMeta.find(g => g.id === attId);
-              if (gMeta) { gMeta.status = ''; refreshGroupDropdown(); }
-              const fg = document.getElementById('filterGroup');
-              if (fg && fg.value) updateListActionBar(fg.value);
-            }
-          }).catch(() => {});
-      }
+    // If accountant/management edits a Submitted group → revert to Open for re-review
+    const role = currentUser.role;
+    if (isViewMode && grp && grp.status === 'Submitted' &&
+        (role === 'accountant' || role === 'admin' || role === 'management')) {
+      fetch('/api/attendance/' + attId + '/reopen', { method: 'PATCH', credentials: 'include' })
+        .then(r => r.json()).then(d => {
+          if (d.success) {
+            grp.status = '';
+            const gMeta = viewGroupMeta.find(g => g.id === attId);
+            if (gMeta) { gMeta.status = ''; refreshGroupDropdown(); }
+            const fg = document.getElementById('filterGroup');
+            if (fg && fg.value) updateListActionBar(fg.value);
+          }
+        }).catch(() => {});
     }
   }
 
@@ -1870,7 +1865,7 @@
     try {
       const groupsToSave = activeGroupFilter ?
         allGroups.filter(g => g.name === activeGroupFilter) : allGroups;
-      let saved = 0;
+      const failed = [];
       for (const g of groupsToSave) {
         const recs = attendanceRecords.filter(r => r.location===g.location && r.section===g.section && r.profile===g.profile);
         if (!recs.length) continue;
@@ -1894,9 +1889,11 @@
         const data = await res.json();
         if (data.success) {
           if (action === 'Submit') await fetch('/api/attendance/' + data.record._id + '/submit', { method: 'PATCH', credentials: 'include' });
-          saved++;
+        } else {
+          failed.push(g.name + ': ' + data.message);
         }
       }
+      if (failed.length) { alert('NOT SAVED. ' + failed.join('; ')); return; }
       if (action === 'Submit') {
         alert('✅ Attendance sent to accountant successfully!');
         hideUnsavedBanner();
