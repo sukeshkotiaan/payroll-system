@@ -15,6 +15,7 @@ const Loan = require('../models/Loan');
 const Appraisal = require('../models/Appraisal');
 const { safeError } = require('../middleware/security');
 const { loadLeave, applyLeave, leaveRemark } = require('../lib/leave');
+const { releasePayrollLinks } = require('../lib/payrollLinks');
 
 const MONTHS = ['January','February','March','April','May','June',
   'July','August','September','October','November','December'];
@@ -383,29 +384,8 @@ router.post('/process', isLoggedIn, isAdmin, async (req, res) => {
       });
     }
 
-    // If reprocessing: reset any loan EMIs that were marked Paid in the previous run
-    // so they are included correctly in this run and not double-counted or skipped
-    if (payroll) {
-      const existingLoans = await Loan.find({ location, section, profile, status: { $in: ['Active', 'Closed'] } });
-      for (const loan of existingLoans) {
-        if (!loan.schedule) continue;
-        const sItem = loan.schedule.find(s => s.month === month && s.year === parseInt(year) && s.status === 'Paid' && String(s.paidInPayrollId) === String(payroll._id));
-        if (sItem) {
-          sItem.status = 'Pending';
-          sItem.paidInPayrollId = null;
-          loan.totalPaid = Math.max(0, parseFloat((loan.totalPaid - sItem.emiAmount).toFixed(2)));
-          loan.outstandingBalance = parseFloat((loan.outstandingBalance + sItem.emiAmount).toFixed(2));
-          if (loan.status === 'Closed') loan.status = 'Active';
-          loan.markModified('schedule');
-          await loan.save();
-        }
-      }
-      // Reset arrears that were pulled in the previous run back to unpulled
-      await Arrear.updateMany(
-        { location, section, profile, month, year: parseInt(year), pulledToPayroll: true, payrollId: payroll._id },
-        { pulledToPayroll: false, payrollId: null }
-      );
-    }
+    // If reprocessing: release loan EMIs and arrears from the previous run so this run picks them up once
+    if (payroll) await releasePayrollLinks(payroll._id);
 
     // Build appraisal map — carries forward prev-FY salary when no current-FY record exists
     const currentFY = getFYForMonth(month, year);
@@ -856,6 +836,7 @@ router.delete('/:id', isLoggedIn, isAdmin, async (req, res) => {
     if (payroll.status === 'Locked') {
       return res.status(400).json({ success: false, message: 'Cannot delete locked payroll' });
     }
+    await releasePayrollLinks(payroll._id);
     await Payroll.findByIdAndDelete(req.params.id);
     return res.json({ success: true, message: 'Deleted' });
   } catch (err) {
@@ -905,27 +886,8 @@ router.post('/process-all', isLoggedIn, isAdmin, async (req, res) => {
           continue;
         }
 
-        // If reprocessing: reset loan EMIs and arrears from the previous run
-        if (existingPayroll) {
-          const prevLoans = await Loan.find({ location, section, profile, status: { $in: ['Active', 'Closed'] } });
-          for (const loan of prevLoans) {
-            if (!loan.schedule) continue;
-            const sItem = loan.schedule.find(s => s.month === month && s.year === parseInt(year) && s.status === 'Paid' && String(s.paidInPayrollId) === String(existingPayroll._id));
-            if (sItem) {
-              sItem.status = 'Pending';
-              sItem.paidInPayrollId = null;
-              loan.totalPaid = Math.max(0, parseFloat((loan.totalPaid - sItem.emiAmount).toFixed(2)));
-              loan.outstandingBalance = parseFloat((loan.outstandingBalance + sItem.emiAmount).toFixed(2));
-              if (loan.status === 'Closed') loan.status = 'Active';
-              loan.markModified('schedule');
-              await loan.save();
-            }
-          }
-          await Arrear.updateMany(
-            { location, section, profile, month, year: parseInt(year), pulledToPayroll: true, payrollId: existingPayroll._id },
-            { pulledToPayroll: false, payrollId: null }
-          );
-        }
+        // If reprocessing: release loan EMIs and arrears from the previous run
+        if (existingPayroll) await releasePayrollLinks(existingPayroll._id);
 
         // Build appraisal map — carries forward prev-FY salary when no current-FY record exists
         const groupFY = getFYForMonth(month, year);

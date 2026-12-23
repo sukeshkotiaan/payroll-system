@@ -73,3 +73,10 @@ test('unpaid leave is added to absences', () => {
   const r = applyLeave({ lopDays: 1, presentDays: 20, payableDays: 25 }, { adjust: 1, presentDelta: -1 });
   assert.deepStrictEqual([r.lopDays, r.presentDays, r.payableDays], [2, 19, 24]);
 });
+
+test('absences before the joining date are unpaid and use no CL', () => {
+  const emp = { section: 'Global', dateOfJoining: '2026-07-04' };
+  const r = run(emp, { 'July 2026': ['A', 'A', 'A', 'A'] }, 'July', 2026);
+  // days 1-3 are before joining; day 4 is the first day of work and can use CL
+  assert.deepStrictEqual([r.lop, r.clUsed, r.adjust], [3, 1, -1]);
+});
