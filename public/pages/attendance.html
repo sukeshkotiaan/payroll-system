@@ -226,6 +226,7 @@
           </div>
           <div style="margin-left:auto;align-self:flex-end;display:flex;gap:8px;">
             <button id="listExcelBtn" onclick="downloadAttendanceExcel()" style="display:none;padding:9px 14px;border:1px solid #34a853;background:#fff;color:#34a853;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">⬇ Excel</button>
+            <button id="listRestoreBtn" onclick="restoreAttendance()" style="display:none;padding:9px 14px;border:1px solid #ea4335;background:#fff;color:#ea4335;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">↩ Restore missing marks</button>
           </div>
         </div>
       </div>
@@ -1056,6 +1057,8 @@
       const srch = document.getElementById('viewSearch');
       if (srch) srch.value = '';
       document.getElementById('listExcelBtn').style.display = 'inline-block';
+      if (currentUser.role === 'admin' || currentUser.role === 'management')
+        document.getElementById('listRestoreBtn').style.display = 'inline-block';
       emptyDiv.style.display = 'none';
       gridCard.style.display = 'block';
       applyGroupFilter();
@@ -1710,6 +1713,21 @@
     }).then(r => r.json())
       .then(d => { if (!d.success) failed(d.message); })
       .catch(() => failed('No reply from the server.'));
+  }
+
+  async function restoreAttendance() {
+    try {
+      const info = await (await fetch('/api/attendance/backup')).json();
+      if (!info.success || !info.takenAt) { alert(info.message || 'No copy has been taken yet.'); return; }
+      if (!confirm('Fill blank days in ' + currentMonth + ' ' + currentYear + ' from the copy taken on ' +
+        new Date(info.takenAt).toLocaleString('en-IN') + '?\nMarks made since are kept.')) return;
+      const d = await (await fetch('/api/attendance/restore', {
+        method: 'POST', headers: {'Content-Type':'application/json'}, credentials: 'include',
+        body: JSON.stringify({ month: currentMonth, year: currentYear })
+      })).json();
+      alert(d.message);
+      if (d.success) loadAttendanceList();
+    } catch(e) { alert('Restore failed: ' + e.message); }
   }
 
   function setStatus(status) {
