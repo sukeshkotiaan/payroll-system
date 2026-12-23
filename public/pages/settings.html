@@ -296,6 +296,16 @@
 
 <div class="container">
 
+  <!-- system admin only, shown by checkAuth -->
+  <div id="backupCard" style="display:none;background:#fff;border-radius:12px;padding:16px 20px;margin-bottom:20px;box-shadow:0 1px 4px rgba(0,0,0,0.1);">
+    <a class="btn-primary" href="/api/backup/download" style="display:inline-block;text-decoration:none;">⬇ Download full backup</a>
+    <p style="font-size:13px;color:#555;margin-top:8px;">All data in one file, including salaries and bank details. Keep it somewhere private and do not share it.</p>
+    <div style="border-top:1px solid #eee;margin-top:12px;padding-top:12px;">
+      <input type="file" id="restoreFile" accept=".gz" aria-label="Backup file to restore">
+      <button class="btn-danger" id="restoreBtn" onclick="restoreBackupFile()">↩ Restore from this file</button>
+    </div>
+  </div>
+
   <!-- PAGE TABS -->
   <div class="page-tabs">
     <button class="page-tab active" onclick="switchPageTab('rules', this)">
@@ -656,6 +666,33 @@
     const data = await res.json();
     if (!data.success) { window.location.href = '/'; return; }
     if (data.user.role === 'accountant') window.location.href = '/dashboard';
+    if (data.user.role === 'admin') document.getElementById('backupCard').style.display = 'block';
+  }
+
+  async function restoreBackupFile() {
+    const file = document.getElementById('restoreFile').files[0];
+    if (!file) { alert('Choose a backup file first.'); return; }
+    const typed = prompt('This replaces ALL current data with ' + file.name + '.\nAnything entered after that backup will be lost.\n' +
+      'Ask everyone to stop working first. Your current data is downloaded before anything changes.\n\nType RESTORE to continue.');
+    if (typed !== 'RESTORE') return;
+    const btn = document.getElementById('restoreBtn');
+    btn.disabled = true; btn.textContent = 'Restoring, please wait...';
+    try {
+      // safety copy first, so a wrong file can be undone
+      const now = await fetch('/api/backup/download');
+      if (!now.ok) throw new Error('Could not save a copy of the current data, so nothing was changed.');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await now.blob());
+      link.download = 'before-restore-' + new Date().toLocaleString('sv').slice(0, 16).replace(/[ :]/g, '-') + '.jsonl.gz';
+      link.click();
+      const form = new FormData();
+      form.append('confirm', typed);
+      form.append('file', file);
+      const d = await (await fetch('/api/backup/restore', { method: 'POST', body: form })).json();
+      alert(d.message);
+      if (d.success) location.reload();
+    } catch (e) { alert(e.message); }
+    finally { btn.disabled = false; btn.textContent = '↩ Restore from this file'; }
   }
 
   function setDefaultEffectiveDate() {
