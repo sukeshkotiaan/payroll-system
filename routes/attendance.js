@@ -49,6 +49,23 @@ function calculateTotals(days) {
   return { presentDays, cl, sl, pl, spL, absent, halfDays, weekOff, holidays, otHours, lopDays, payableDays };
 }
 
+// A screen loaded earlier must not blank what was marked since; erasing a day goes through PATCH /day
+function keepMarks(stored = [], sent = []) {
+  const days = new Map(stored.map(d => [d.day, d]));
+  sent.forEach(d => { if (d.status || !days.get(d.day)?.status) days.set(d.day, d); });
+  return [...days.values()].sort((a, b) => a.day - b.day);
+}
+
+// Employees missing from a save stay on the sheet
+function mergeRecords(stored, sent) {
+  const records = new Map(stored.map(r => [r.ein, r]));
+  sent.forEach(r => {
+    const days = keepMarks(records.get(r.ein)?.days, r.days);
+    records.set(r.ein, { ...records.get(r.ein), ...r, days, ...calculateTotals(days) });
+  });
+  return [...records.values()];
+}
+
 // Can this user READ this attendance record?
 function canAccessAttendance(user, attendance) {
   if (user.role === 'admin' || user.role === 'management') return true;
@@ -83,6 +100,32 @@ function canEditAttendance(user, attendance) {
     return attendance.supervisorId && attendance.supervisorId.toString() === user.id.toString();
   }
   return false;
+}
+
+// Writes run one at a time: simultaneous saves of one sheet used to fail and drop marks.
+// shortcut: the queue is per process; use atomic updates if the app runs on more than one instance.
+let writeQueue = Promise.resolve();
+router.use((req, res, next) => {
+  if (req.method === 'GET') return next();
+  writeQueue = writeQueue.then(() => new Promise(done => {
+    if (res.closed) return done();
+    res.on('close', done);
+    next();
+  }));
+});
+
+// Sheet entry for an employee, added if they joined the group after the sheet was started
+async function findOrAddRecord(attendance, ein) {
+  const found = attendance.records.find(r => r.ein === ein);
+  if (found) return found;
+  const { location, section, profile, month, year } = attendance;
+  const emp = await Employee.findOne({ ein, location, section, profile, isActive: true });
+  if (!emp) return null;
+  attendance.records.push({
+    ein, employeeId: emp._id, employeeName: emp.employeeName, designation: emp.designation || '',
+    daysInMonth: getDaysInMonth(month, year), days: []
+  });
+  return attendance.records[attendance.records.length - 1];
 }
 
 // GET all attendance records
@@ -171,12 +214,11 @@ router.post('/', isLoggedIn, async (req, res) => {
       }
     }
 
-    const processedRecords = (records || []).map(r => ({ ...r, ...calculateTotals(r.days || []) }));
     let existing = await Attendance.findOne({ month, year: parseInt(year), location, section, profile });
     if (existing) {
       if (!canEditAttendance(user, existing))
         return res.status(403).json({ success: false, message: 'Access denied — record is locked or you do not have edit rights' });
-      existing.records = processedRecords;
+      existing.records = mergeRecords(existing.toObject().records, records || []);
       existing.uploadedBy = user.username;
       existing.updatedAt = new Date();
       existing.markModified('records');
@@ -185,6 +227,7 @@ router.post('/', isLoggedIn, async (req, res) => {
       return res.json({ success: true, message: 'Attendance updated', record: obj });
     }
     const groupName = getGroupName(section, location, profile);
+    const processedRecords = mergeRecords([], records || []);
     const attendance = await Attendance.create({
       month, year: parseInt(year), location, section, profile,
       groupName, records: processedRecords,
@@ -210,13 +253,13 @@ router.patch('/:id/day', isLoggedIn, async (req, res) => {
       const emp = await Employee.findOne({ ein, supervisorId: user.id, isActive: true }).select('_id');
       if (!emp) return res.status(403).json({ success: false, message: 'Employee not in your team' });
     }
-    const record = attendance.records.find(r => r.ein === ein);
-    if (record) {
-      const dayRecord = record.days.find(d => d.day === parseInt(day));
-      if (dayRecord) { dayRecord.status = status || ''; dayRecord.otHours = 0; }
-      else record.days.push({ day: parseInt(day), status: status || '', otHours: 0 });
-      Object.assign(record, calculateTotals(record.days));
-    }
+    const record = await findOrAddRecord(attendance, ein);
+    if (!record)
+      return res.status(404).json({ success: false, message: 'Employee is not in this group.' });
+    const dayRecord = record.days.find(d => d.day === parseInt(day));
+    if (dayRecord) { dayRecord.status = status || ''; dayRecord.otHours = 0; }
+    else record.days.push({ day: parseInt(day), status: status || '', otHours: 0 });
+    Object.assign(record, calculateTotals(record.days));
     attendance.updatedAt = new Date();
     attendance.markModified('records');
     await attendance.save();
@@ -238,9 +281,9 @@ router.patch('/:id/bulk', isLoggedIn, async (req, res) => {
     if (!canEditAttendance(user, attendance))
       return res.status(403).json({ success: false, message: 'Access denied' });
     for (const update of records) {
-      const record = attendance.records.find(r => r.ein === update.ein);
+      const record = await findOrAddRecord(attendance, update.ein);
       if (!record) continue;
-      record.days = update.days;
+      record.days = keepMarks(record.toObject().days, update.days);
       Object.assign(record, calculateTotals(record.days));
     }
     attendance.updatedAt = new Date();
@@ -391,3 +434,4 @@ router.get('/:id', isLoggedIn, async (req, res) => {
 
 module.exports = router;
 module.exports.normaliseStatus = normaliseStatus;
+module.exports.mergeRecords = mergeRecords;

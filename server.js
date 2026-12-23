@@ -60,10 +60,11 @@ const emailLimiter = rateLimit({
   message: { success: false, message: 'Too many email requests. Please wait 10 minutes.' }
 });
 
-// Attendance write: max 30 per IP per 5 minutes
+// Attendance saves one request per cell and a whole school shares one IP, so only writes count, generously
 const attendanceLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
-  max: 30,
+  max: 3000,
+  skip: req => req.method === 'GET',
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Too many attendance submissions. Please slow down.' }
