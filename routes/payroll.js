@@ -14,7 +14,7 @@ const TDS = require('../models/TDS');
 const Loan = require('../models/Loan');
 const Appraisal = require('../models/Appraisal');
 const { safeError } = require('../middleware/security');
-const { loadLeave, applyLeave } = require('../lib/leave');
+const { loadLeave, applyLeave, leaveRemark } = require('../lib/leave');
 
 const MONTHS = ['January','February','March','April','May','June',
   'July','August','September','October','November','December'];
@@ -487,7 +487,7 @@ router.post('/process', isLoggedIn, isAdmin, async (req, res) => {
 
       const leave = emp.fullAttendance ? null : leaveMap.get(emp.ein);
       if (leave) attRecord = applyLeave(attRecord, leave);
-      if (leave && leave.lop) midTermNote += ' [Unpaid leave ' + leave.lop + ' day(s): CL/SL limit]';
+      midTermNote += leaveRemark(leave);
 
       const calc = calculatePayroll(empForCalc, attRecord, rules, month);
 
@@ -979,7 +979,7 @@ router.post('/process-all', isLoggedIn, isAdmin, async (req, res) => {
             remarks: emp.fullAttendance
               ? '[Full attendance exception]' + (groupCarriedEINs.has(emp.ein) ? ' [Salary carried fwd from FY ' + ap._fromFY + ']' : '')
               : (groupCarriedEINs.has(emp.ein) ? '[Salary carried fwd from FY ' + ap._fromFY + ']' : '')
-                + (leave && leave.lop ? ' [Unpaid leave ' + leave.lop + ' day(s): CL/SL limit]' : ''),
+                + leaveRemark(leave),
             ...calc
           });
           totalGross += calc.grossSalary;

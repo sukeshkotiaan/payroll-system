@@ -41,10 +41,24 @@ test('State joiner: nothing in probation, then 1 CL a month up to 4, no SL', () 
   assert.strictEqual(run(emp, {}, 'June', 2027).clAllowed, 8);
 });
 
-test('State joiner after Diwali starts next session', () => {
-  const emp = { section: 'State', dateOfJoining: '2026-11-15' };
-  assert.strictEqual(run(emp, {}, 'April', 2027).clAllowed, 0);
-  assert.strictEqual(run(emp, {}, 'June', 2027).clAllowed, 8);
+test('State joiner from 1 December starts next session; November still counts', () => {
+  const dec = { section: 'State', dateOfJoining: '2026-12-01' };
+  assert.strictEqual(run(dec, {}, 'April', 2027).clAllowed, 0);
+  assert.strictEqual(run(dec, {}, 'June', 2027).clAllowed, 8);
+  assert.strictEqual(run({ section: 'State', dateOfJoining: '2026-11-30' }, {}, 'May', 2027).clAllowed, 3);
+});
+
+test('2.5 days away with 2 CL: CL covers 2, half a day is unpaid', () => {
+  const r = run(old, { 'July 2026': ['A', 'A', 'HD'] }, 'July', 2026);
+  assert.deepStrictEqual([r.lop, r.clUsed, r.absentCovered, r.adjust, r.presentDelta], [0.5, 2, 2, -1.5, 2]);
+  const paid = applyLeave({ lopDays: 2, presentDays: 28.5, payableDays: 28.5 }, r);
+  assert.deepStrictEqual([paid.lopDays, paid.presentDays], [0.5, 30.5]);
+});
+
+test('Global leave year starts in April, State in June', () => {
+  const used = { 'March 2027': ['CL', 'CL'] };
+  assert.strictEqual(run({ ...old, section: 'Global' }, used, 'April', 2027).clLeft, 8);
+  assert.strictEqual(run(old, used, 'April', 2027).clLeft, 6);
 });
 
 test('Global first year: 4 CL in all, even across two sessions', () => {
@@ -56,6 +70,6 @@ test('Global first year: 4 CL in all, even across two sessions', () => {
 });
 
 test('unpaid leave is added to absences', () => {
-  const r = applyLeave({ lopDays: 1, presentDays: 20, payableDays: 25 }, { lop: 1, presentDelta: -1 });
+  const r = applyLeave({ lopDays: 1, presentDays: 20, payableDays: 25 }, { adjust: 1, presentDelta: -1 });
   assert.deepStrictEqual([r.lopDays, r.presentDays, r.payableDays], [2, 19, 24]);
 });
