@@ -143,6 +143,7 @@
       padding: 3px 10px; border-radius: 12px;
       font-size: 12px; font-weight: 600; margin-left: 8px;
     }
+    .qr-only .tabs, .qr-only .add-form, .qr-only #mastersList button:not(.btn-qr) { display: none; }
     .normal-view { display: none; }
     .normal-view.active { display: block; }
     .roles-view { display: none; }
@@ -368,7 +369,9 @@
     const res = await fetch('/api/auth/me');
     const data = await res.json();
     if (!data.success) { window.location.href = '/'; return; }
-    if (data.user.role !== 'admin' && data.user.role !== 'management') {
+    // The accountant comes here only for QR attendance
+    if (data.user.role === 'accountant') document.body.classList.add('qr-only');
+    else if (data.user.role !== 'admin' && data.user.role !== 'management') {
       window.location.href = '/dashboard';
     }
   }
@@ -560,7 +563,7 @@
             onclick="toggleMaster('${m._id}')">
             ${m.isActive ? 'Deactivate' : 'Activate'}
           </button>
-          ${currentType === 'location' ? `<button class="btn-edit" style="margin-left:6px;" onclick="openQr('${m._id}')">QR attendance</button>` : ''}
+          ${currentType === 'location' ? `<button class="btn-edit btn-qr" style="margin-left:6px;" onclick="openQr('${m._id}')">QR attendance</button>` : ''}
         </td>
       </tr>
     `).join('');
@@ -574,7 +577,7 @@
   async function openQr(id) {
     const data = await (await fetch('/api/qr/locations')).json();
     const loc = data.success && data.locations.find(l => l.id === id);
-    if (!loc) return showAlert('alertError', data.message || 'Error loading');
+    if (!loc) return showAlert('alertError', data.message || 'This is not one of your branches');
     qrId = id;
     qrEl('qrTitle').textContent = 'QR attendance: ' + loc.name;
     qrEl('qrLat').value = loc.lat ?? '';

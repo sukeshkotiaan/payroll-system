@@ -5,8 +5,8 @@ const router = express.Router();
 const Master = require('../models/Master');
 const Employee = require('../models/Employee');
 const { QrLocation, CheckinDevice, CheckIn } = require('../models/Qr');
-const { isLoggedIn, isAdmin } = require('../middleware/auth');
-const { safeError } = require('../middleware/security');
+const { isLoggedIn, isAccountantOrAdmin } = require('../middleware/auth');
+const { safeError, mgtFilter } = require('../middleware/security');
 const { logAudit } = require('./security');
 const { queued, markPresent, MONTHS } = require('./attendance');
 const { indiaDay } = require('../lib/backup');
@@ -117,14 +117,27 @@ router.post('/checkin', route(async (req, res) => {
   res.status(status).json({ success: status === 200, message });
 }));
 
-// ── Office (admin and management) ────────────────────────────────────────────
-router.use(isLoggedIn, isAdmin);
+// ── Office (admin, management and accountant) ────────────────────────────────
+router.use(isLoggedIn, isAccountantOrAdmin);
+
+// As elsewhere, an accountant sees only their own branches and no management staff
+const branchesOf = user => user.role === 'accountant' && user.branches && !user.branches.includes('all') ? user.branches : null;
+
+async function visible(user, eins) {
+  const branches = branchesOf(user);
+  const filter = { ein: { $in: eins }, ...mgtFilter(user.role), ...(branches && { location: { $in: branches } }) };
+  const found = await Employee.find(filter, { ein: 1, employeeName: 1 }).lean();
+  return new Map(found.map(e => [e.ein, e.employeeName]));
+}
+// Admin and management also see entries whose employee record is gone
+const seen = (user, byEin, ein) => user.role !== 'accountant' || byEin.has(ein);
 
 router.get('/locations', route(async (req, res) => {
   const [masters, settings] = await Promise.all([
     Master.find({ type: 'location' }).sort({ value: 1 }).lean(), QrLocation.find().lean()
   ]);
-  const locations = masters.map(m => {
+  const branches = branchesOf(req.session.user);
+  const locations = masters.filter(m => !branches || branches.includes(m.value)).map(m => {
     const s = settings.find(x => String(x.masterId) === String(m._id));
     return { id: m._id, name: m.value, lat: s?.lat ?? null, lng: s?.lng ?? null,
       radius: s?.radius ?? 150, enabled: !!s?.enabled, kioskKey: s?.kioskKey || '' };
@@ -135,6 +148,8 @@ router.get('/locations', route(async (req, res) => {
 router.put('/locations/:id', route(async (req, res) => {
   const master = await Master.findOne({ _id: req.params.id, type: 'location' });
   if (!master) return fail(res, 404, 'Location not found');
+  const branches = branchesOf(req.session.user);
+  if (branches && !branches.includes(master.value)) return fail(res, 403, 'This is not one of your branches');
   const { lat, lng, radius, enabled, resetKey } = req.body;
   const blank = lat === null && lng === null;
   if (!blank && !(Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180))
@@ -145,22 +160,27 @@ router.put('/locations/:id', route(async (req, res) => {
   await QrLocation.updateOne({ masterId: master._id }, {
     name: master.value, lat, lng, radius, enabled: !!enabled, kioskKey: !old || resetKey ? newKey() : old.kioskKey
   }, { upsert: true });
-  await audit(req, 'QR_LOCATION_SAVED', `${master.value}: ${enabled ? 'on' : 'off'}, ${radius} m`);
+  await audit(req, 'QR_LOCATION_SAVED', `${master.value}: ${enabled ? 'on' : 'off'}, ${radius} m at ${lat},${lng}${resetKey ? ', new tablet link' : ''}`);
   res.json({ success: true, message: 'Saved' });
 }));
 
-const names = async eins => new Map((await Employee.find({ ein: { $in: eins } }, { ein: 1, employeeName: 1 }).lean())
-  .map(e => [e.ein, e.employeeName]));
-
 router.get('/devices', route(async (req, res) => {
+  const user = req.session.user;
   const devices = await CheckinDevice.find({}, { tokenHash: 0 }).sort({ status: -1, createdAt: -1 }).lean();
-  const byEin = await names(devices.map(d => d.ein));
-  res.json({ success: true, devices: devices.map(d => ({ ...d, name: byEin.get(d.ein) || '' })) });
+  const byEin = await visible(user, devices.map(d => d.ein));
+  res.json({ success: true, devices: devices.filter(d => seen(user, byEin, d.ein)).map(d => ({ ...d, name: byEin.get(d.ein) || '' })) });
 }));
 
-router.post('/devices/:id/approve', route(async (req, res) => {
+// The phone named in the request, if this user may act on it
+async function ownDevice(req, res) {
   const device = await CheckinDevice.findById(req.params.id);
-  if (!device) return fail(res, 404, 'Request not found');
+  if (device && seen(req.session.user, await visible(req.session.user, [device.ein]), device.ein)) return device;
+  fail(res, 404, 'Phone not found');
+}
+
+router.post('/devices/:id/approve', route(async (req, res) => {
+  const device = await ownDevice(req, res);
+  if (!device) return;
   await CheckinDevice.deleteMany({ ein: device.ein, _id: { $ne: device._id } });   // one phone per teacher
   device.status = 'approved';
   device.approvedBy = req.session.user.username;
@@ -170,8 +190,9 @@ router.post('/devices/:id/approve', route(async (req, res) => {
 }));
 
 router.delete('/devices/:id', route(async (req, res) => {
-  const device = await CheckinDevice.findByIdAndDelete(req.params.id);
-  if (!device) return fail(res, 404, 'Phone not found');
+  const device = await ownDevice(req, res);
+  if (!device) return;
+  await device.deleteOne();
   await audit(req, 'QR_PHONE_REMOVED', device.ein);
   res.json({ success: true, message: 'Removed' });
 }));
@@ -179,8 +200,9 @@ router.delete('/devices/:id', route(async (req, res) => {
 router.get('/checkins', route(async (req, res) => {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : indiaDay();
   const scans = await CheckIn.find({ date }).sort({ at: 1 }).lean();
-  const byEin = await names(scans.map(s => s.ein));
-  res.json({ success: true, date, scans: scans.map(s => ({ ...s, time: timeOf(s.at), name: byEin.get(s.ein) || '' })) });
+  const user = req.session.user;
+  const byEin = await visible(user, scans.map(s => s.ein));
+  res.json({ success: true, date, scans: scans.filter(s => seen(user, byEin, s.ein)).map(s => ({ ...s, time: timeOf(s.at), name: byEin.get(s.ein) || '' })) });
 }));
 
 module.exports = router;
