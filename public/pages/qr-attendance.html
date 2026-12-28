@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR Attendance — Payroll System</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; margin: 0; }
+    .container { padding: 25px; }
+    .card { background: white; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; overflow-x: auto; }
+    .card h3 { margin: 0; padding: 15px 20px; font-size: 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 20px; text-align: left; border-top: 1px solid #eee; }
+    button { border: none; border-radius: 4px; padding: 6px 12px; font-weight: 600; cursor: pointer; color: white; }
+    .yes { background: #188038; } .no { background: #d93025; margin-left: 6px; }
+    #message { color: #b3261e; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="message" role="alert"></div>
+  <p>School position, distance and the tablet link are set in <a href="/masters">Masters → Locations</a>.</p>
+  <div class="card">
+    <h3>Phones waiting for approval</h3>
+    <table><thead><tr><th>EIN</th><th>Name</th><th>Phone</th><th>Asked on</th><th></th></tr></thead><tbody id="pending"></tbody></table>
+  </div>
+  <div class="card">
+    <h3>Scans on <input type="date" id="date" aria-label="Date"> <span id="total"></span></h3>
+    <table><thead><tr><th>Time</th><th>EIN</th><th>Name</th><th>Location</th><th>At school</th><th>Distance</th><th>Attendance sheet</th></tr></thead><tbody id="scans"></tbody></table>
+  </div>
+  <div class="card">
+    <h3>Registered phones</h3>
+    <table><thead><tr><th>EIN</th><th>Name</th><th>Phone</th><th>Approved by</th><th></th></tr></thead><tbody id="approved"></tbody></table>
+  </div>
+</div>
+<script src="/nav.js"></script>
+<script>
+  const el = id => document.getElementById(id);
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const kind = ua => /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : 'Other';
+  const empty = (cols, text) => `<tr><td colspan="${cols}">${text}</td></tr>`;
+
+  async function call(url, options) {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    if (res.status === 401 || res.status === 403) location.href = '/dashboard';
+    if (!data.success) throw new Error(data.message);
+    return data;
+  }
+  const guard = fn => async (...args) => {
+    try { el('message').textContent = ''; await fn(...args); }
+    catch (e) { el('message').textContent = e.message; }
+  };
+
+  const loadPhones = guard(async () => {
+    const { devices } = await call('/api/qr/devices');
+    const row = (d, last, buttons) => `<tr><td>${esc(d.ein)}</td><td>${esc(d.name)}</td><td>${kind(d.phone)}</td><td>${esc(last)}</td><td>${buttons}</td></tr>`;
+    const pending = devices.filter(d => d.status === 'pending');
+    const approved = devices.filter(d => d.status === 'approved');
+    el('pending').innerHTML = pending.map(d => row(d, new Date(d.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+      `<button class="yes" onclick="approve('${d._id}')">Approve</button><button class="no" onclick="removePhone('${d._id}')">Reject</button>`)).join('')
+      || empty(5, 'None');
+    el('approved').innerHTML = approved.map(d => row(d, d.approvedBy,
+      `<button class="no" onclick="removePhone('${d._id}')">Remove</button>`)).join('') || empty(5, 'None');
+  });
+
+  const loadScans = guard(async () => {
+    const data = await call('/api/qr/checkins?date=' + el('date').value);
+    el('date').value = data.date;
+    el('total').textContent = data.scans.filter(s => s.atSchool).length + ' at school';
+    const sheet = s => !s.atSchool ? 'Not marked' : s.sheet === 'P' ? 'Marked P' : 'Not changed (' + s.sheet + ')';
+    el('scans').innerHTML = data.scans.map(s => `<tr><td>${esc(s.time)}</td><td>${esc(s.ein)}</td><td>${esc(s.name)}</td>
+      <td>${esc(s.location)}</td><td>${s.atSchool ? 'Yes' : 'No'}</td><td>${s.distance} m</td><td>${esc(sheet(s))}</td></tr>`).join('')
+      || empty(7, 'No scans');
+  });
+
+  const approve = guard(async id => { await call(`/api/qr/devices/${id}/approve`, { method: 'POST' }); await loadPhones(); });
+  const removePhone = guard(async id => {
+    if (!confirm('Remove this phone? The teacher will have to register again.')) return;
+    await call('/api/qr/devices/' + id, { method: 'DELETE' });
+    await loadPhones();
+  });
+
+  el('date').addEventListener('change', loadScans);
+  loadPhones();
+  loadScans();
+</script>
+</body>
+</html>
