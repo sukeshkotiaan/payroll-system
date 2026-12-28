@@ -123,6 +123,43 @@ router.use((req, res, next) => {
   });
 });
 
+// A change to the sheets made outside this router, in the same queue as everyone's saves
+function queued(job) {
+  const run = writeQueue.then(async () => {
+    await backupAttendance().catch(err => console.error('[attendance backup]', err.message));
+    return job();
+  });
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+// Put P on one day, never over an existing mark or on a closed sheet. Returns what happened.
+async function markPresent(emp, month, year, day) {
+  const { ein, location, section, profile } = emp;
+  let sheet = await Attendance.findOne({ month, year, location, section, profile });
+  if (sheet && normaliseStatus(sheet.status)) return 'sheet ' + normaliseStatus(sheet.status);
+  if (!sheet) {
+    // With the whole group: someone missing from the sheet gets no salary
+    const team = await Employee.find({ location, section, profile, isActive: true, isManagement: { $ne: true } }).sort({ ein: 1 });
+    sheet = new Attendance({
+      month, year, location, section, profile, groupName: getGroupName(section, location, profile), uploadedBy: 'QR scan',
+      records: mergeRecords([], team.map(e => ({ ein: e.ein, employeeId: e._id, employeeName: e.employeeName,
+        designation: e.designation || '', daysInMonth: getDaysInMonth(month, year), days: [] })))
+    });
+  }
+  const record = await findOrAddRecord(sheet, ein);
+  if (!record) return 'not on sheet';
+  const marked = record.days.find(d => d.day === day);
+  if (marked?.status) return marked.status;
+  if (marked) marked.status = 'P';
+  else record.days.push({ day, status: 'P', otHours: 0 });
+  Object.assign(record, calculateTotals(record.days));
+  sheet.updatedAt = new Date();
+  sheet.markModified('records');
+  await sheet.save();
+  return 'P';
+}
+
 // Sheet entry for an employee, added if they joined the group after the sheet was started
 async function findOrAddRecord(attendance, ein) {
   const found = attendance.records.find(r => r.ein === ein);
@@ -496,3 +533,6 @@ router.get('/:id', isLoggedIn, async (req, res) => {
 module.exports = router;
 module.exports.normaliseStatus = normaliseStatus;
 module.exports.mergeRecords = mergeRecords;
+module.exports.queued = queued;
+module.exports.markPresent = markPresent;
+module.exports.MONTHS = MONTHS;

@@ -236,6 +236,25 @@
       </div>
       <div class="alert alert-success" id="alertSuccess"></div>
       <div class="alert alert-error" id="alertError"></div>
+      <div id="qrPanel" style="display:none;padding:15px 20px;border-bottom:1px solid #eee;background:#f8f9fa;font-size:13px;">
+        <h3 id="qrTitle" style="font-size:15px;margin-bottom:10px;"></h3>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <button class="btn-primary" onclick="useMyPosition()">📌 Use my current location</button>
+          <label>Latitude<br><input id="qrLat" type="number" step="any" class="edit-input" style="width:140px;"></label>
+          <label>Longitude<br><input id="qrLng" type="number" step="any" class="edit-input" style="width:140px;"></label>
+          <label>Allowed distance (m)<br><input id="qrRadius" type="number" min="20" max="2000" class="edit-input" style="width:120px;"></label>
+          <label><input id="qrOn" type="checkbox"> QR attendance on</label>
+          <button class="btn-save" onclick="saveQr()">Save</button>
+          <button class="btn-cancel" onclick="document.getElementById('qrPanel').style.display='none'">Close</button>
+        </div>
+        <div id="qrStatus" role="status" style="margin-top:8px;"></div>
+        <div id="qrLink" style="margin-top:10px;">
+          Tablet link (open only on the gate tablet):<br>
+          <input id="qrUrl" class="edit-input" readonly aria-label="Tablet link" style="width:min(100%,520px);" onclick="this.select()">
+          <button class="btn-edit" onclick="navigator.clipboard.writeText(document.getElementById('qrUrl').value);qrSay('Link copied')">Copy</button>
+          <button class="btn-deactivate" onclick="if(confirm('Make a new link? The old one stops working.'))saveQr(true)">New link</button>
+        </div>
+      </div>
       <table>
         <thead>
           <tr>
@@ -389,6 +408,7 @@
       document.getElementById('alertSuccess').style.display = 'none';
       document.getElementById('alertError').style.display = 'none';
       document.getElementById('newValue').value = '';
+      document.getElementById('qrPanel').style.display = 'none';
       loadMasters(type);
     }
   }
@@ -540,9 +560,53 @@
             onclick="toggleMaster('${m._id}')">
             ${m.isActive ? 'Deactivate' : 'Activate'}
           </button>
+          ${currentType === 'location' ? `<button class="btn-edit" style="margin-left:6px;" onclick="openQr('${m._id}')">QR attendance</button>` : ''}
         </td>
       </tr>
     `).join('');
+  }
+
+  // ── QR attendance settings for a location ─────────────────────
+  let qrId = null;
+  const qrEl = id => document.getElementById(id);
+  const qrSay = text => qrEl('qrStatus').textContent = text;
+
+  async function openQr(id) {
+    const data = await (await fetch('/api/qr/locations')).json();
+    const loc = data.success && data.locations.find(l => l.id === id);
+    if (!loc) return showAlert('alertError', data.message || 'Error loading');
+    qrId = id;
+    qrEl('qrTitle').textContent = 'QR attendance: ' + loc.name;
+    qrEl('qrLat').value = loc.lat ?? '';
+    qrEl('qrLng').value = loc.lng ?? '';
+    qrEl('qrRadius').value = loc.radius;
+    qrEl('qrOn').checked = loc.enabled;
+    qrEl('qrLink').style.display = loc.kioskKey ? 'block' : 'none';
+    qrEl('qrUrl').value = loc.kioskKey ? location.origin + '/kiosk#' + loc.kioskKey : '';
+    qrEl('qrPanel').style.display = 'block';
+    qrSay('');
+  }
+
+  function useMyPosition() {
+    qrSay('Finding your location…');
+    navigator.geolocation.getCurrentPosition(p => {
+      qrEl('qrLat').value = p.coords.latitude.toFixed(6);
+      qrEl('qrLng').value = p.coords.longitude.toFixed(6);
+      qrSay(`Found, correct to about ${Math.round(p.coords.accuracy)} m. Press Save.`);
+    }, () => qrSay('Could not get the location. Allow location for this site and try again.'),
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }
+
+  async function saveQr(resetKey) {
+    const number = id => qrEl(id).value === '' ? null : Number(qrEl(id).value);
+    const res = await fetch('/api/qr/locations/' + qrId, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: number('qrLat'), lng: number('qrLng'), radius: number('qrRadius'),
+        enabled: qrEl('qrOn').checked, resetKey: !!resetKey })
+    });
+    const data = await res.json();
+    if (data.success) await openQr(qrId);
+    qrSay(data.message);
   }
 
   async function addMaster() {

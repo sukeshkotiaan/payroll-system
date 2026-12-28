@@ -79,6 +79,15 @@ const submissionLimiter = rateLimit({
   message: { success: false, message: 'Too many form submissions. Please wait 10 minutes.' }
 });
 
+// QR scans and the gate tablet: a whole school shares one IP
+const qrLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 3000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many scans at once. Wait a minute and scan again.' }
+});
+
 // Security headers on every response
 app.use(securityHeaders);
 
@@ -112,6 +121,7 @@ app.use('/api/auth/login', loginLimiter);
 app.use('/api/security/generate-otp', otpLimiter);
 app.use('/api/email/send-payslip', emailLimiter);
 app.use('/api/attendance', attendanceLimiter);
+app.use('/api/qr', qrLimiter);
 app.use('/api/employee-submissions/submit', submissionLimiter);
 
 // Session
@@ -176,6 +186,7 @@ app.use('/api/exits', require('./routes/exits'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/attendance', require('./routes/attendance'));
 app.use('/api/backup', require('./routes/backup'));
+app.use('/api/qr', require('./routes/qr'));
 app.use('/api/attendance-template', require('./routes/attendance-template'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/arrears', require('./routes/arrears'));
@@ -221,6 +232,17 @@ app.get('/leave', (req, res) => {
 
 app.get('/attendance', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'pages', 'attendance.html'));
+});
+
+// QR attendance: the teacher's phone and the gate tablet have no login
+app.get('/checkin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pages', 'checkin.html'));
+});
+app.get('/kiosk', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pages', 'kiosk.html'));
+});
+app.get('/qr-attendance', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pages', 'qr-attendance.html'));
 });
 
 app.get('/payslip', (req, res) => {

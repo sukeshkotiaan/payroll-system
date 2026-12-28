@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mark attendance</title>
+  <style>
+    body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #222; }
+    main { max-width: 420px; margin: 0 auto; padding: 24px 16px; text-align: center; }
+    .card { background: #fff; border-radius: 12px; padding: 24px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    #message { font-size: 20px; line-height: 1.4; }
+    .ok { color: #137333; }
+    .bad { color: #b3261e; }
+    form { display: none; margin-top: 16px; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; }
+    input, button { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px; border-radius: 8px; }
+    input { border: 1px solid #bbb; text-transform: uppercase; margin-bottom: 12px; }
+    button { border: none; background: #1a73e8; color: #fff; font-weight: 600; }
+    p.note { font-size: 13px; color: #666; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <div id="message" role="status">Please wait…</div>
+    <form id="register">
+      <label for="ein">First time on this phone. Enter your EIN.</label>
+      <input id="ein" required maxlength="20" autocomplete="off" placeholder="Your employee number">
+      <button>Register this phone</button>
+    </form>
+  </div>
+  <p class="note">Your location is checked only when you scan, to confirm you are at school.</p>
+</main>
+<script>
+  const params = new URLSearchParams(location.search);
+  const l = params.get('l');
+  const el = id => document.getElementById(id);
+  let ticket;
+
+  function say(text, kind) {
+    el('message').textContent = text;
+    el('message').className = kind || '';
+  }
+
+  async function post(path, body) {
+    const res = await fetch('/api/qr/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message);
+    return data;
+  }
+
+  const fail = e => say(e instanceof TypeError ? 'No internet. Scan again.' : e.message, 'bad');
+
+  function position() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error('This browser cannot share location. Ask your supervisor.'));
+      navigator.geolocation.getCurrentPosition(p => resolve(p.coords),
+        err => reject(new Error(err.code === 1
+          ? 'Location is blocked. Allow location for this site in your phone settings, then scan again.'
+          : 'Could not find your location. Move near a window or door and scan again.')),
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    });
+  }
+
+  async function start() {
+    const data = await post('open', { l, c: params.get('c') });
+    ticket = data.ticket;
+    if (data.phone === 'pending') return say(`Waiting for the office to approve this phone for ${data.ein}. Scan again after that.`);
+    if (data.phone === 'new') {
+      say('Register your phone');
+      el('register').style.display = 'block';
+      return;
+    }
+    say(`Hello ${data.name || data.ein}. Checking your location…`);
+    const { latitude: lat, longitude: lng, accuracy } = await position();
+    say((await post('checkin', { l, ticket, lat, lng, accuracy })).message, 'ok');
+  }
+
+  el('register').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      const data = await post('register', { l, ticket, ein: el('ein').value });
+      el('register').style.display = 'none';
+      say(data.message, 'ok');
+    } catch (err) { fail(err); }
+  });
+
+  start().catch(fail);
+</script>
+</body>
+</html>
